@@ -1,4 +1,4 @@
-"""Regression tests for the 2026-11-18 code review (docs/PLAN.md review log, 686fd1b..4c5615a)."""
+"""Regression tests for the 2026-11-18 code review (docs/PLAN.md review log, 8fa76cd..4f8d4ce)."""
 
 from datetime import datetime, timezone
 

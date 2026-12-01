@@ -1,4 +1,4 @@
-"""Regression tests for the 2026-11-18 review of the dashboard UI work (`cf93312..4c5eeba`).
+"""Regression tests for the 2026-11-18 review of the dashboard UI work (`9232a73..735b90d`).
 
 The races are made deterministic by wrapping slot_probabilities (the classifier call
 that runs outside state_lock) so the "meanwhile" change happens exactly in that gap.

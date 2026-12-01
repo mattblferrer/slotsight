@@ -1,4 +1,4 @@
-"""Regression tests for the 2026-11-17 code review (docs/PLAN.md review log, a1212e9..686fd1b)."""
+"""Regression tests for the 2026-11-17 code review (docs/PLAN.md review log, 17c964c..8fa76cd)."""
 
 import io
 import json
