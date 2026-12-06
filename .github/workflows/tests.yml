@@ -1,0 +1,42 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: pytest (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.11 is the minimum (requirements.txt); 3.14 is what the project is developed on.
+        python-version: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: slotsight/requirements*.txt
+
+      # CPU-only torch first, so ultralytics doesn't pull the multi-GB CUDA build.
+      - name: Install CPU-only torch
+        run: python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install dependencies
+        run: python -m pip install -r slotsight/requirements-dev.txt
+
+      # No network needed: downloads are faked and the real-model test skips without weights.
+      - name: Run tests
+        run: python -m pytest slotsight/tests
