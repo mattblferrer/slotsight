@@ -125,3 +125,15 @@ def test_refuses_to_overwrite_and_reports_bad_input(tmp_path):
         cnr.convert(source, tmp_path / "other", 10)
     with pytest.raises(cnr.ConversionError, match="not in this camera"):
         cnr.convert(source, tmp_path / "other", 3, tune_days=["2020-01-01"])
+
+
+def test_occluded_slots_are_marked_in_every_frame(tmp_path):
+    source = make_source(tmp_path / "src", {("2016-01-12", "12.00", "S"): {"101": 1, "102": 0}, ("2016-01-13", "12.00", "S"): {"101": 0, "102": 0}})
+    out = tmp_path / "out"
+    summary = cnr.convert(source, out, 3, occluded_slots=["102"])
+    rows = read_rows(out / "labels.csv")
+    assert {row["occluded"] for row in rows if row["slot_id"] == "102"} == {"1"}
+    assert {row["occluded"] for row in rows if row["slot_id"] == "101"} == {""}
+    assert "102" in summary["occluded"]
+    with pytest.raises(cnr.ConversionError, match="occluded-slot not in camera"):
+        cnr.convert(source, tmp_path / "other", 3, occluded_slots=["999"])

@@ -344,6 +344,147 @@ The run above repeats the reference-lot verdict with bay outlines: for the middl
 - The outlines helped most of the redrawn and top-row slots by a few points. Slot 187 improved most (60.7 % → 71.8 %) now that its outline stays clear of the van beside it. Slots 605 and 606 got worse (86.5 % → 80.7 %, 73.4 % → 70.8 %), and occupied shown as free rose mostly on slot 297 (11 → 23), whose box didn't change, so part of every difference here is the retrained classifier, not the outline. Each layout was trained once (seeded); differences of a point or two are within that variation.
 - **The dominant error now is the classifier calling free slots taken** (on every slot, 9 to 80 test readings each). That points to the small tune set (49 training frames from 3 days, two of them weekends with a nearly empty lot) more than to the outlines.
 
+### Accuracy run: 2026-12-08 01:58
+
+- Labels: labels.csv --exclude tune/* - Public reference lot: CNR-EXT camera 3 with bay outlines, 6 tune days (the original one per weather plus the earliest weekday per weather), so 17 test days. Classifier fine-tuned on the 6 tune days; dashboard default thresholds. Experiment, not yet adopted as the verdict
+- 336 frames, 7056 labeled slot readings, 21 configured slots
+- Model: YOLO11 small + slot classifier (classifier-camera3-6tune.pt); inference size 640; overlap threshold 0.4; review threshold 0.7
+- Scoring: unknown counts as wrong for R-01, R-02 and R-05; R-07 allows correct or unknown on occluded slots
+
+| Requirement | Measure | Result | Target | Verdict |
+| --- | --- | --- | --- | --- |
+| R-01 | Per-slot accuracy | 85.8% (6054/7056) | >= 90% | **FAIL** |
+| R-02 | Free-count match rate | 41.1% (138/336 frames) | >= 90% | **FAIL** |
+| R-05 | Evening / daytime accuracy | 100.3% | >= 90% | PASS |
+| R-05 | Rain / daytime accuracy | 108.5% | >= 90% | PASS |
+| R-05 | Overall | | | **PASS** |
+| R-07 | Occluded slots shown wrong (not unknown) | 0 of 0 | 0 | **NO DATA** |
+
+- Coverage (slots not shown as unknown): 88.6%; accuracy on those: 96.8%
+- Occupied slots shown as free (the costly error): 48
+- Free count: mean absolute error 2.25 slots; over-reported in 31 frames; 0 frames skipped (not every slot labeled)
+- Occluded slots: 0 correct, 0 unknown, 0 wrong (0 shown free while occupied)
+- "Doesn't look empty" check (threshold 0.8): changed 263 vacant readings to unknown, 4 of them occupied (missed cars caught) and 259 truly vacant. Without it: accuracy 89.5%, occupied shown as free 52
+- Shown as unknown by the review threshold: 801; of those, the raw guess would have been wrong 241 times (109 false free)
+
+| Condition | Rows | Accuracy | Coverage | False free |
+| --- | --- | --- | --- | --- |
+| daytime | 4872 | 84.1% | 87.0% | 32 |
+| evening | 525 | 84.4% | 90.3% | 2 |
+| rain | 1659 | 91.3% | 92.8% | 14 |
+
+| True \ shown | occupied | vacant | unknown |
+| --- | --- | --- | --- |
+| occupied | 3838 | 48 | 227 |
+| vacant | 153 | 2216 | 574 |
+
+| Slot | Rows | Accuracy | Unknown | False free |
+| --- | --- | --- | --- | --- |
+| 604 | 336 | 95.5% | 14 | 0 |
+| 605 | 336 | 86.6% | 26 | 0 |
+| 606 | 336 | 72.0% | 66 | 0 |
+| 187 | 336 | 81.8% | 45 | 0 |
+| 188 | 336 | 75.0% | 72 | 0 |
+| 189 | 336 | 93.5% | 18 | 0 |
+| 190 | 336 | 94.3% | 10 | 0 |
+| 191 | 336 | 70.2% | 82 | 17 |
+| 192 | 336 | 96.4% | 10 | 0 |
+| 193 | 336 | 91.7% | 24 | 0 |
+| 221 | 336 | 97.0% | 9 | 0 |
+| 222 | 336 | 89.0% | 35 | 0 |
+| 223 | 336 | 92.6% | 22 | 0 |
+| 224 | 336 | 88.7% | 32 | 0 |
+| 225 | 336 | 85.7% | 43 | 0 |
+| 262 | 336 | 91.7% | 24 | 0 |
+| 263 | 336 | 87.5% | 42 | 0 |
+| 297 | 336 | 61.9% | 89 | 30 |
+| 298 | 336 | 85.4% | 44 | 1 |
+| 299 | 336 | 83.0% | 44 | 0 |
+| 300 | 336 | 82.1% | 50 | 0 |
+
+#### Six tune days instead of three (2026-12-08; adopted as the verdict, see the next run)
+
+The run above adds one tune day per weather (the earliest weekday, chosen by that rule before any test result was seen: 2015-11-12 sunny, 2015-11-16 overcast, 2015-12-22 rainy), giving 115 tune frames instead of 57 and leaving 17 test days. To compare like with like, the three-day weights were also scored on the same 17 test days (not added above):
+
+| Bay outlines, default thresholds, 17 test days | 3 tune days | 6 tune days |
+| --- | --- | --- |
+| R-01 per-slot accuracy | 82.8 % | 85.8 % |
+| R-02 free count exactly right | 33.0 % | 41.1 % |
+| R-05 evening / daytime | 94.0 % | 100.3 % |
+| R-05 rain / daytime | 111.4 % | 108.5 % |
+| Free slots shown as taken | 575 | 153 |
+| Occupied shown as free (of 7,056) | 25 | 48 |
+
+- More tune data fixed most of the "free shown as taken" errors, the main error before.
+- The cost is on the safety side: occupied shown as free nearly doubled. Almost all of it is two slots with trees in front: 191 (a dark car behind branches, 17) and 297 (a far slot behind a tree and its shadow, 30). Those are partly hidden cases; CNR-EXT doesn't mark them, so R-07's occluded-case check doesn't see them.
+- With review threshold 0.5: 89.5 % per slot and 44.9 % free count, but 83 occupied shown as free.
+
+### Accuracy run: 2026-12-08 02:03
+
+- Labels: labels.csv --exclude tune/* - Public reference lot VERDICT: CNR-EXT camera 3, bay outlines, 6 tune days / 17 test days, slots 188, 191 and 297 (trees in front) marked partly hidden in every frame. Classifier fine-tuned on the tune days; dashboard default thresholds
+- 336 frames, 7056 labeled slot readings, 21 configured slots
+- Model: YOLO11 small + slot classifier (classifier-camera3-6tune.pt); inference size 640; overlap threshold 0.4; review threshold 0.7
+- Scoring: unknown counts as wrong for R-01, R-02 and R-05; R-07 allows correct or unknown on occluded slots
+
+| Requirement | Measure | Result | Target | Verdict |
+| --- | --- | --- | --- | --- |
+| R-01 | Per-slot accuracy | 85.8% (6054/7056) | >= 90% | **FAIL** |
+| R-02 | Free-count match rate | 41.1% (138/336 frames) | >= 90% | **FAIL** |
+| R-05 | Evening / daytime accuracy | 100.3% | >= 90% | PASS |
+| R-05 | Rain / daytime accuracy | 108.5% | >= 90% | PASS |
+| R-05 | Overall | | | **PASS** |
+| R-07 | Occluded slots shown wrong (not unknown) | 69 of 1008 | 0 | **FAIL** |
+
+- Coverage (slots not shown as unknown): 88.6%; accuracy on those: 96.8%
+- Occupied slots shown as free (the costly error): 48
+- Free count: mean absolute error 2.25 slots; over-reported in 31 frames; 0 frames skipped (not every slot labeled)
+- Occluded slots: 696 correct, 243 unknown, 69 wrong (47 shown free while occupied)
+- "Doesn't look empty" check (threshold 0.8): changed 263 vacant readings to unknown, 4 of them occupied (missed cars caught) and 259 truly vacant. Without it: accuracy 89.5%, occupied shown as free 52
+- Shown as unknown by the review threshold: 801; of those, the raw guess would have been wrong 241 times (109 false free)
+
+| Condition | Rows | Accuracy | Coverage | False free |
+| --- | --- | --- | --- | --- |
+| daytime | 4872 | 84.1% | 87.0% | 32 |
+| evening | 525 | 84.4% | 90.3% | 2 |
+| rain | 1659 | 91.3% | 92.8% | 14 |
+
+| True \ shown | occupied | vacant | unknown |
+| --- | --- | --- | --- |
+| occupied | 3838 | 48 | 227 |
+| vacant | 153 | 2216 | 574 |
+
+| Slot | Rows | Accuracy | Unknown | False free |
+| --- | --- | --- | --- | --- |
+| 604 | 336 | 95.5% | 14 | 0 |
+| 605 | 336 | 86.6% | 26 | 0 |
+| 606 | 336 | 72.0% | 66 | 0 |
+| 187 | 336 | 81.8% | 45 | 0 |
+| 188 | 336 | 75.0% | 72 | 0 |
+| 189 | 336 | 93.5% | 18 | 0 |
+| 190 | 336 | 94.3% | 10 | 0 |
+| 191 | 336 | 70.2% | 82 | 17 |
+| 192 | 336 | 96.4% | 10 | 0 |
+| 193 | 336 | 91.7% | 24 | 0 |
+| 221 | 336 | 97.0% | 9 | 0 |
+| 222 | 336 | 89.0% | 35 | 0 |
+| 223 | 336 | 92.6% | 22 | 0 |
+| 224 | 336 | 88.7% | 32 | 0 |
+| 225 | 336 | 85.7% | 43 | 0 |
+| 262 | 336 | 91.7% | 24 | 0 |
+| 263 | 336 | 87.5% | 42 | 0 |
+| 297 | 336 | 61.9% | 89 | 30 |
+| 298 | 336 | 85.4% | 44 | 1 |
+| 299 | 336 | 83.0% | 44 | 0 |
+| 300 | 336 | 82.1% | 50 | 0 |
+
+#### The reference-lot verdict (2026-12-08)
+
+The run above is the verdict for the public reference lot: camera 3 with bay outlines, the 6-day tune split (17 test days), the classifier fine-tuned on the tune days and the dashboard's default thresholds. It is the six-day run again with one change: slots 188, 191 and 297, which have a tree in front of them in every frame, are marked partly hidden (`convert_cnrext.py --occluded-slot`), so R-07's check covers them. The predictions are identical; only R-07 changes.
+
+- **R-01 fails (85.8 %) and R-02 fails (41.1 %).** The remaining errors are mostly slots shown as unknown (11.4 % of readings); when it does decide, the classifier is right 96.8 % of the time.
+- **R-05 passes:** evening 100.3 % and rain 108.5 % of daytime. Evening here is twilight (25 test frames, just after sunset or before sunrise); there is no night footage.
+- **R-07 fails:** of 1,008 partly hidden readings, 696 are correct and 243 unknown, but 69 are wrong with confidence, 47 of them an occupied slot shown as free (slot 297 behind a tree, and a dark car behind branches in 191). Outside these three slots, only 1 occupied slot in 6,048 readings was shown as free.
+
 ## R-04: Update interval
 
 ### R-04 timing run: 2026-11-17 04:03

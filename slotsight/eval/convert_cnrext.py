@@ -28,8 +28,9 @@ Output, the folder layout train_classifier.py --dataset and evaluate.py use:
   wins over evening); otherwise "evening" when the sun is below --evening-below
   degrees (default 0: after sunset or before sunrise, "dusk or dark"), computed
   from the capture time (Italian local time) at the lot's position; else "daytime".
-- occluded is left blank: CNR-EXT doesn't mark partly hidden slots, so this set
-  can't give R-07's occluded-case verdict.
+- occluded: CNR-EXT doesn't mark partly hidden slots. --occluded-slot marks a slot
+  partly hidden in every frame, for a permanent obstruction such as a tree in
+  front of it (camera 3: 188, 191 and 297, decided 2026-12-08); others stay blank.
 - The slot boxes are the squares the dataset's patches were cut from, not the
   painted bays.
 
@@ -188,6 +189,7 @@ def convert(
     evening_below: float = DEFAULT_EVENING_BELOW,
     tune_days: list[str] | None = None,
     labels_csv: Path | None = None,
+    occluded_slots: list[str] | None = None,
 ) -> dict:
     if camera not in CAMERAS:
         raise ConversionError(f"camera must be 1 to 9, not {camera}")
@@ -195,6 +197,9 @@ def convert(
         raise ConversionError(f"{out} already holds a converted dataset; choose an empty folder")
     slots = read_slots(source / f"camera{camera}.csv")
     slot_ids = {slot["id"] for slot in slots}
+    occluded = set(occluded_slots or [])
+    if occluded - slot_ids:
+        raise ConversionError(f"--occluded-slot not in camera {camera}: {', '.join(sorted(occluded - slot_ids))}")
     frames = read_labels(labels_csv or source / "CNRPark+EXT.csv", camera)
 
     found: dict[tuple[str, str], Path] = {}
@@ -234,7 +239,7 @@ def convert(
         labeled = {slot_id: status for slot_id, status in entry["slots"].items() if slot_id in slot_ids}
         unknown_slots += len(entry["slots"]) - len(labeled)
         for slot_id in sorted(labeled):
-            rows.append({"frame": frame, "slot_id": slot_id, "true_status": labeled[slot_id], "condition": condition, "occluded": ""})
+            rows.append({"frame": frame, "slot_id": slot_id, "true_status": labeled[slot_id], "condition": condition, "occluded": "1" if slot_id in occluded else ""})
         counts[(split, condition, "frames")] += 1
         counts[(split, condition, "labels")] += len(labeled)
         counts[(split, condition, "full_frames")] += int(len(labeled) == len(slot_ids))
@@ -255,7 +260,7 @@ def convert(
         "tune_days": sorted(tune),
         "seed": None if tune_days else seed,
         "evening_rule": f"sun below {evening_below} degrees at {LOT_POSITION} (Italian local time); rain wins over evening",
-        "occluded": "not labeled in CNR-EXT",
+        "occluded": f"slots {', '.join(sorted(occluded))} marked partly hidden in every frame" if occluded else "not labeled in CNR-EXT",
         "converted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "missing_frames": missing_frames,
         "labels_for_unknown_slots": unknown_slots,
@@ -280,6 +285,7 @@ def main() -> int:
     parser.add_argument("--labels-csv", type=Path, help="CNRPark+EXT.csv, if not in the source folder")
     parser.add_argument("--seed", type=int, default=0, help="picks the tune day for each weather (default 0)")
     parser.add_argument("--tune-day", action="append", default=[], metavar="YYYY-MM-DD", help="use these days for tuning instead (repeatable)")
+    parser.add_argument("--occluded-slot", action="append", default=[], metavar="ID", help="mark this slot partly hidden in every frame, e.g. one behind a tree (repeatable)")
     parser.add_argument("--evening-below", type=float, default=DEFAULT_EVENING_BELOW, help="sun elevation in degrees under which a frame is 'evening' (default 0)")
     args = parser.parse_args()
     try:
@@ -287,6 +293,7 @@ def main() -> int:
             args.source, args.out, args.camera,
             seed=args.seed, evening_below=args.evening_below,
             tune_days=args.tune_day or None, labels_csv=args.labels_csv,
+            occluded_slots=args.occluded_slot,
         )
     except ConversionError as error:
         print(f"error: {error}", file=sys.stderr)
