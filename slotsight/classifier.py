@@ -89,8 +89,11 @@ def weights_info(path: Path) -> dict[str, Any]:
 class SlotClassifier:
     """Loads the weights once and classifies every slot of a frame. Thread-safe."""
 
-    def __init__(self, models_dir: Path) -> None:
+    def __init__(self, models_dir: Path, weights: Path | None = None) -> None:
+        """`weights` pins one file (evaluate.py --classifier-weights): no fallback to the
+        fine-tuned or base weights in `models_dir`, so a run never measures other weights."""
         self.models_dir = models_dir
+        self.pinned = weights
         self._lock = threading.Lock()
         self._net = None
         self._loaded: tuple[Path, int] | None = None  # (path, mtime_ns) of the loaded weights
@@ -98,6 +101,8 @@ class SlotClassifier:
         self._failed: dict[Path, tuple[int, str]] = {}  # weights that failed to load: (mtime_ns, error)
 
     def _candidates(self) -> list[Path]:
+        if self.pinned is not None:
+            return [self.pinned] if self.pinned.is_file() else []
         return [self.models_dir / name for name in (LOCAL_WEIGHTS, BASE_WEIGHTS) if (self.models_dir / name).is_file()]
 
     def weights_path(self) -> Path | None:
@@ -116,7 +121,10 @@ class SlotClassifier:
                 return {"state": "error", "weights": None, "message": problems}
             return {"state": "missing", "weights": None, "message": "No slot classifier weights; using the detector alone."}
         info = weights_info(path)
-        kind = "fine-tuned on this lot" if path.name == LOCAL_WEIGHTS else "base (PKLot)"
+        if self.pinned is not None:
+            kind = "base (PKLot)" if path.name == BASE_WEIGHTS else f"chosen file {path.name}"
+        else:
+            kind = "fine-tuned on this lot" if path.name == LOCAL_WEIGHTS else "base (PKLot)"
         state = "error" if self._error else "ready"
         message = self._error or f"Slot classifier: {kind}" + (f" ({problems})" if problems else "")
         return {"state": state, "weights": path.name, "kind": kind, "trained": info, "message": message}

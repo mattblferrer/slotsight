@@ -162,3 +162,41 @@ def test_missing_frames_are_reported(app, fake_detector, tmp_path, monkeypatch, 
     monkeypatch.setattr(sys, "argv", ["evaluate.py", "--labels", str(labels), "--frames-dir", str(tmp_path)])
     assert evaluate.main() == 1
     assert "not found" in capsys.readouterr().err
+
+
+# --- Chosen classifier weights (--classifier-weights, decision 2026-12-08) -----------------
+
+
+def test_chosen_classifier_weights_are_scored_or_the_run_fails(app, fake_detector, tmp_path, monkeypatch, capsys):
+    import classifier
+    import torch
+
+    app.save_slots(TWO_SLOTS)
+    frames = tmp_path / "frames"
+    frames.mkdir()
+    cv2.imwrite(str(frames / "a.png"), blank_frame())
+    labels = write_labels(tmp_path / "labels.csv", [["a.png", "L", "vacant", "daytime", "0"], ["a.png", "R", "vacant", "daytime", "0"]])
+    fake_detector.detect = lambda frame, **kwargs: []
+    monkeypatch.setattr(evaluate, "DEFAULT_CACHE", tmp_path / "cache.json")
+    base_args = ["evaluate.py", "--labels", str(labels), "--frames-dir", str(frames), "--predictions", str(tmp_path / "pred.csv")]
+
+    # A missing file is refused before anything runs.
+    monkeypatch.setattr(sys, "argv", base_args + ["--classifier-weights", str(tmp_path / "nope.pt")])
+    assert evaluate.main() == 1
+    assert "is not a file" in capsys.readouterr().err
+
+    # A file that can't be loaded fails the run instead of falling back to other weights.
+    (tmp_path / "broken.pt").write_bytes(b"not a model")
+    monkeypatch.setattr(sys, "argv", base_args + ["--classifier-weights", str(tmp_path / "broken.pt")])
+    assert evaluate.main() == 1
+    assert "could not load broken.pt" in capsys.readouterr().err
+    assert not (tmp_path / "pred.csv").exists()
+
+    # Good weights are used, and the report names them (file name only).
+    torch.manual_seed(1)
+    torch.save(classifier.build_network().state_dict(), tmp_path / "camera3.pt")
+    monkeypatch.setattr(sys, "argv", base_args + ["--classifier-weights", str(tmp_path / "camera3.pt")])
+    assert evaluate.main() in (0, 2)
+    assert app.slot_classifier.pinned == tmp_path / "camera3.pt"
+    out = capsys.readouterr().out
+    assert "slot classifier (camera3.pt)" in out and str(tmp_path) not in out.split("Per-row results")[0]

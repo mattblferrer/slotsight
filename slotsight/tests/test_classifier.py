@@ -150,3 +150,44 @@ def test_fine_tuning_uses_only_tune_sessions(app, tmp_path, monkeypatch):
         ])
     frames = train_classifier.load_set(app.load_slots(), app.LABELS_PATH, app.EVAL_FRAMES_DIR, ["tune/*"], [])
     assert len(frames) == 1  # the test session is never trained on
+
+
+# --- Pinned weights for a reference lot (evaluate.py --classifier-weights, decision 2026-12-08) ---
+
+
+def test_pinned_weights_never_fall_back_to_the_models_folder(tmp_path):
+    models = tmp_path / "models"
+    models.mkdir()
+    save_random_weights(models)  # base weights present, but not the pinned file
+    missing = classifier.SlotClassifier(models, weights=tmp_path / "ref" / "camera3.pt")
+    assert missing.weights_path() is None
+    assert missing.predict(blank_frame(), TWO_SLOTS) is None
+    assert missing.status()["state"] == "missing"
+
+    (tmp_path / "ref").mkdir()
+    (models / BASE).rename(tmp_path / "ref" / "camera3.pt")
+    pinned = classifier.SlotClassifier(models, weights=tmp_path / "ref" / "camera3.pt")
+    assert len(pinned.predict(blank_frame(), TWO_SLOTS)) == 2
+    status = pinned.status()
+    assert status["state"] == "ready" and status["weights"] == "camera3.pt" and "chosen file" in status["kind"]
+
+
+def test_a_dataset_with_a_tune_split_trains_on_tune_frames_only(tmp_path, monkeypatch):
+    folder = tmp_path / "ref"
+    make_dataset(folder, frames=8)
+    rows = list(csv.reader((folder / "labels.csv").open(encoding="utf-8")))
+    for row in rows[1:]:  # frames 000-003 become tune, 004-007 test
+        split = "tune" if int(row[0][:3]) < 4 else "test"
+        target = folder / "frames" / split / "day1" / row[0]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists():
+            (folder / "frames" / row[0]).rename(target)
+        row[0] = f"{split}/day1/{row[0]}"
+    with (folder / "labels.csv").open("w", newline="", encoding="utf-8") as file:
+        csv.writer(file).writerows(rows)
+    out = tmp_path / "out" / "camera.pt"
+    monkeypatch.setattr(sys, "argv", ["train_classifier.py", "--from-scratch", "--dataset", str(folder), "--epochs", "1", "--out", str(out)])
+    assert train_classifier.main() == 0
+    info = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
+    assert info["sources"] == ["ref (tune/*)"]
+    assert info["frames"] + info["validation_frames"] == 4  # the 4 test frames were never trained on

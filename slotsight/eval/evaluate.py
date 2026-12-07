@@ -33,6 +33,11 @@ Usage (from the repository root):
     python slotsight/eval/evaluate.py --note "first labeled set" --write
     python slotsight/eval/evaluate.py --exclude "tune/*" --write        # report on test sessions only
     python slotsight/eval/evaluate.py --only "tune/*" --overlap-threshold 0.5   # tune on tune sessions
+    python slotsight/eval/evaluate.py --labels D:/ref/labels.csv --frames-dir D:/ref/frames --slots D:/ref/slots.json --classifier-weights D:/ref/classifier.pt
+
+--classifier-weights scores one weights file (for a reference lot, fine-tuned with
+train_classifier.py --dataset ... --out) instead of the dashboard's own weights in
+models/, and fails if that file can't be used rather than falling back to others.
 
 Detections are cached in slotsight/data/eval_cache.json (keyed by model, file
 and file modification time), so re-running with other thresholds does not
@@ -55,6 +60,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import app as slotsight  # noqa: E402
+import classifier  # noqa: E402
 import labeling  # noqa: E402
 
 LABEL_COLUMNS = labeling.LABEL_COLUMNS
@@ -508,6 +514,7 @@ def main() -> int:
     parser.add_argument("--predictions", type=Path, default=DEFAULT_PREDICTIONS, help="per-row results CSV")
     parser.add_argument("--only", action="append", default=[], metavar="PATTERN", help="score only frames matching this pattern, e.g. 'tune/*' (repeatable)")
     parser.add_argument("--exclude", action="append", default=[], metavar="PATTERN", help="leave out frames matching this pattern, e.g. 'tune/*' (repeatable)")
+    parser.add_argument("--classifier-weights", type=Path, help="score this slot-classifier weights file instead of the ones in models/")
     parser.add_argument("--no-cache", action="store_true", help="re-run detection on every frame")
     parser.add_argument("--note", default="", help="free-text note for the report, e.g. 'week 1 labels'")
     parser.add_argument("--write", action="store_true", help="add the report to slotsight/docs/evaluation.md")
@@ -521,6 +528,14 @@ def main() -> int:
     slots = slotsight.load_slots()
     slot_ids = [str(slot["id"]) for slot in slots]
     settings = slotsight.load_settings()
+    if args.classifier_weights is not None:
+        if not args.classifier_weights.is_file():
+            print(f"--classifier-weights: {args.classifier_weights} is not a file", file=sys.stderr)
+            return 1
+        if not settings["slot_classifier"]:
+            print("--classifier-weights needs the slot classifier on (slot_classifier in settings.txt)", file=sys.stderr)
+            return 1
+        slotsight.slot_classifier = classifier.SlotClassifier(slotsight.MODELS_DIR, weights=args.classifier_weights)
     overlap = settings["overlap_threshold"] if args.overlap_threshold is None else args.overlap_threshold
     review = settings["review_threshold"] if args.review_threshold is None else args.review_threshold
     empty_check = settings["empty_check_threshold"] if args.empty_check_threshold is None else args.empty_check_threshold
@@ -533,6 +548,11 @@ def main() -> int:
         return 1
     except slotsight.DetectionError as error:
         print(error, file=sys.stderr)
+        return 1
+
+    if args.classifier_weights is not None and slotsight.slot_classifier.status()["state"] != "ready":
+        # Never report a run whose chosen weights didn't load as if they had been measured.
+        print(f"--classifier-weights: {slotsight.slot_classifier.status()['message']}", file=sys.stderr)
         return 1
 
     results = score(outcomes, slot_ids)

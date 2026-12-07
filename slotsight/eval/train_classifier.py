@@ -16,6 +16,13 @@ committed base weights were trained this way on a PKLot subset (CC BY 4.0, UFPR;
 
     python slotsight/eval/train_classifier.py --from-scratch --dataset D:/pklot/pucpr --dataset D:/pklot/ufpr04 --dataset D:/pklot/ufpr05 --out slotsight/models/slot_classifier_base.pt
 
+Reference lot (decision 2026-12-08): fine-tune on a converted dataset's tune days
+and save the weights beside it, not in models/, so the dashboard keeps its own:
+
+    python slotsight/eval/train_classifier.py --dataset D:/ref --out D:/ref/classifier-camera3.pt
+
+A --dataset folder with frames/tune/ trains on tune/* only unless --only is given.
+
 About 15 % of the frames (whole frames, seeded) are held out to report a
 validation accuracy; it is a sanity check, not R-01 evidence.
 """
@@ -151,8 +158,14 @@ def main() -> int:
     if args.dataset:
         for folder in args.dataset:
             slots = json.loads((folder / "slots.json").read_text(encoding="utf-8"))
+            only = args.only
+            if not only and (folder / "frames" / "tune").is_dir():
+                # A dataset with a tune/test split (e.g. convert_cnrext.py output): never train on its test sessions.
+                only = ["tune/*"]
+                print(f"{folder.name}: training on its tune/* frames only (pass --only to choose others).", flush=True)
             # Only the folder name is recorded: full paths would leak local user names into the repo.
-            sources.append((folder.name, load_set(slots, folder / "labels.csv", folder / "frames", args.only, args.exclude)))
+            name = folder.name + (f" ({', '.join(only)})" if only else "")
+            sources.append((name, load_set(slots, folder / "labels.csv", folder / "frames", only, args.exclude)))
     else:
         only = args.only or ["tune/*"]  # never train on the test sessions
         frames = load_set(slotsight.load_slots(), slotsight.LABELS_PATH, slotsight.EVAL_FRAMES_DIR, only, args.exclude)
