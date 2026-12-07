@@ -120,3 +120,22 @@ def test_the_guide_page_is_served_and_writes_nothing(client, app):
     assert b"How to use SlotSight" in response.data
     after = app.HISTORY_PATH.read_text(encoding="utf-8") if app.HISTORY_PATH.exists() else None
     assert after == rows_before
+
+
+# --- Licence (AGPL-3.0-or-later, decision 2026-12-08) --------------------------------
+
+def test_the_licence_file_is_the_agpl_text():
+    text = (SLOTSIGHT_DIR.parent / "LICENSE").read_text(encoding="utf-8")
+    assert text.lstrip().startswith("GNU AFFERO GENERAL PUBLIC LICENSE")
+    assert "Version 3, 19 November 2007" in text
+    assert "13. Remote Network Interaction; Use with the GNU General Public License." in text
+
+
+def test_the_dashboard_and_guide_link_to_the_source(client, app):
+    # Section 13: users of a hosted copy must be offered its source, so both pages link to it.
+    for page in ("/", "/guide"):
+        response = client.get(page)
+        assert response.status_code == 200
+        html = response.get_data(as_text=True)
+        assert f'href="{app.SOURCE_URL}"' in html, page
+        assert app.LICENSE_NAME in html, page

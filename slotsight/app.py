@@ -80,6 +80,18 @@ app = Flask(
 # Flask rejects larger request bodies with 413 before they are read (multipart
 # overhead allowed on top of the file itself).
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024 + 1024 * 1024
+# SlotSight is AGPL-3.0-or-later (LICENSE). Section 13 asks anyone who lets others use a
+# modified copy over a network to offer them its source, so every page links to it.
+# Point this at your own repository if you host a modified copy.
+SOURCE_URL = "https://github.com/mattblferrer/slotsight"
+LICENSE_NAME = "AGPL-3.0-or-later"
+
+
+@app.context_processor
+def licence_details() -> dict[str, str]:
+    return {"source_url": SOURCE_URL, "license_name": LICENSE_NAME}
+
+
 state_lock = threading.Lock()  # guards the latest_frame_* globals and history writes
 inference_lock = threading.Lock()  # one inference at a time; the model is shared across threads
 source_lock = threading.Lock()  # guards active_source

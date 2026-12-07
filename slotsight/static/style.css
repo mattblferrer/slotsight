@@ -1545,6 +1545,9 @@ footer {
   font-size: var(--text-sm);
   color: var(--muted);
 }
+footer a {
+  color: inherit;
+}
 
 /* --- Form fields ------------------------------------------------------------------ */
 .config-field {

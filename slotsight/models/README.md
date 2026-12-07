@@ -31,12 +31,12 @@ All of them are trained on COCO. SlotSight uses only their car, motorcycle, bus 
 
 > P. R. L. de Almeida, L. S. Oliveira, A. S. Britto Jr., E. J. Silva Jr. and A. L. Koerich, "PKLot - A robust dataset for parking lot classification", *Expert Systems with Applications* 42 (2015). Licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) by the Universidade Federal do Paraná (UFPR). Frames obtained from the [Voxel51/PKLot](https://huggingface.co/datasets/Voxel51/PKLot) mirror.
 
-`slot_classifier_base.json` records how it was trained. Running `python slotsight/eval/train_classifier.py` fine-tunes it on this lot's labeled tune sessions and saves `slot_classifier.pt` here (not tracked), which the app uses instead of the base weights.
+The weights are part of SlotSight and are licensed under its licence, AGPL-3.0-or-later (see [`LICENSE`](../../LICENSE)), with the PKLot credit above kept. `slot_classifier_base.json` records how it was trained. Running `python slotsight/eval/train_classifier.py` fine-tunes it on this lot's labeled tune sessions and saves `slot_classifier.pt` here (not tracked), which the app uses instead of the base weights.
 
 ## The Ultralytics licence (AGPL-3.0)
 
 The `ultralytics` package and its YOLO weights are licensed under the [GNU AGPL-3.0](https://www.ultralytics.com/license). AGPL-3.0 is a strong copyleft licence. If you distribute software that uses them, or let other people use it over a network (for example, a hosted dashboard), you must make the complete source code of that software available under AGPL-3.0. Commercial use without that obligation needs an [Ultralytics Enterprise licence](https://www.ultralytics.com/license).
 
-SlotSight is a local, single-user prototype, so running it on your own laptop for your own use doesn't trigger these obligations. Sharing or hosting it does. To avoid AGPL code entirely, install one of the Apache-2.0 models and uninstall `ultralytics`.
+SlotSight itself is also licensed under AGPL-3.0-or-later, so these terms already match its own. Running it on your own laptop for your own use doesn't trigger either licence's source-sharing obligations; sharing it, or hosting a modified copy for others, does. Switching to an Apache-2.0 model and uninstalling `ultralytics` removes the Ultralytics terms, but SlotSight's own AGPL terms still apply.
 
 This is a summary, not legal advice. The licence texts are what count.

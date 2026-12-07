@@ -36,7 +36,7 @@ Only when no model is installed does the dashboard show demo data, and it is lab
 ## Repository layout
 
 ```text
-README.md, .gitignore
+README.md, LICENSE, .gitignore
 .claude/CLAUDE.md          instructions for Claude Code
 slotsight/
   app.py                   Flask backend: classification, history, API
@@ -161,9 +161,21 @@ day/0001.jpg,A02,vacant,daytime,1
 - [Plan](slotsight/docs/PLAN.md): requirement status, roadmap, review log and decisions
 - [Evaluation](slotsight/docs/evaluation.md): measured evidence
 
-## Licences
+## Licence
 
-SlotSight's default detector uses [Ultralytics](https://github.com/ultralytics/ultralytics), whose code and YOLO weights are licensed under **AGPL-3.0**. You can run SlotSight for yourself freely. If you distribute it, or let others use it over a network, AGPL-3.0 requires you to make its complete source available under the same licence, unless you have an Ultralytics Enterprise licence. To avoid AGPL code, use one of the Apache-2.0 models (RT-DETRv2, RF-DETR or OpenCV YOLOX) and uninstall `ultralytics`. Details, with each model's licence, are in [`slotsight/models/README.md`](slotsight/models/README.md). The dashboard's Overpass and Overpass Mono fonts are under the SIL Open Font License 1.1 (see `slotsight/static/fonts/`). SlotSight itself does not yet have a licence of its own.
+SlotSight is free software: you can redistribute it and/or modify it under the terms of the **GNU Affero General Public License, version 3 or (at your option) any later version** (`AGPL-3.0-or-later`). The full text is in [`LICENSE`](LICENSE). The licence also covers the earlier v0.1.0 release and the slot classifier's base weights (`slotsight/models/slot_classifier_base.pt`). It comes with no warranty.
+
+In practice:
+
+- You can run, study, change and share SlotSight freely, including for commercial purposes.
+- If you share a copy, changed or not, you must pass on its source code under the same licence.
+- If you change SlotSight and let other people use it over a network (for example, a hosted dashboard), you must offer those users your changed source code. The dashboard footer and the guide link to the source; if you host a modified copy, point `SOURCE_URL` in `slotsight/app.py` at your own repository.
+
+Other parts keep their own licences:
+
+- **Detection models.** The default detector uses [Ultralytics](https://github.com/ultralytics/ultralytics), whose code and YOLO weights are also AGPL-3.0. The RT-DETRv2, RF-DETR and OpenCV YOLOX models are Apache-2.0. Details, with each model's licence, are in [`slotsight/models/README.md`](slotsight/models/README.md).
+- **Training data.** The slot classifier's base weights were trained on PKLot (CC BY 4.0); its credit is in `slotsight/models/README.md`.
+- **Fonts.** Overpass and Overpass Mono are under the SIL Open Font License 1.1 (see `slotsight/static/fonts/`).
 
 ## Scope notes
 
