@@ -63,7 +63,7 @@ slotsight/
   tests/                   pytest suite (python -m pytest slotsight/tests)
   labeling.py              reading and saving hand labels (the /label page)
   eval/                    accuracy evaluation: extract_frames.py, evaluate.py, labels.csv,
-                           convert_cnrext.py (public reference lot)
+                           convert_cnrext.py (public reference lot), convert_ndispark.py (night)
   docs/                    requirements.md, PLAN.md, evaluation.md, recording-guide.md
 ```
 
@@ -154,6 +154,15 @@ python slotsight/eval/evaluate.py --labels D:\cnr-ext\camera3\labels.csv --frame
 ```
 
 Each capture day is one session, with one day per weather kept for tuning. Frames after sunset or before sunrise count as evening, and rainy days as rain. CNR-EXT doesn't mark partly hidden slots; `--occluded-slot <id>` marks a slot with a permanent obstruction (such as a tree) as partly hidden in every frame, so R-07's check covers it. The converted labels are a derived database under ODbL, so they stay local; only the results are published.
+
+CNR-EXT has no night footage, so night is measured on **NDISPark** ([Zenodo record 6560823](https://zenodo.org/records/6560823), ODC-BY 1.0; Ciampi et al.): 7 fixed cameras over lit lots, day and night, with every car outlined by hand. It marks cars, not bays, so the converter takes a bays file (camera id to slot list) and labels each bay from the cars' outlines. Each camera becomes its own dataset folder, and `evaluate.py --dataset` scores several in one run:
+
+```powershell
+python slotsight/eval/convert_ndispark.py D:\ndispark\extracted --bays D:\ndispark\bays.json --out D:\ndispark\reference
+python slotsight/eval/evaluate.py --dataset D:\ndispark\reference\camera-60 --dataset D:\ndispark\reference\camera-62 --exclude "tune/*"
+```
+
+The condition comes from each image's capture time (NDISPark's split names don't follow the light), and sessions with night images are never used for tuning.
 
 The evaluation scores the classifier against hand-labeled frames for R-01 (per-slot accuracy), R-02 (free-count match), R-05 (evening and rain against daytime) and R-07 (occluded slots must be correct or unknown, never a wrong reading). Frames go in `slotsight/data/eval_frames/<set>/<session>/` (not tracked). The **Label frames** page (`/label`, linked under History) shows each frame with the slot layout: click a slot to set it occupied or vacant, shift-click to mark it partly hidden, and press Enter to save and move on. Labels are saved to `slotsight/eval/labels.csv`, one row per slot per frame:
 

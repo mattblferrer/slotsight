@@ -39,6 +39,13 @@ Usage (from the repository root):
 train_classifier.py --dataset ... --out) instead of the dashboard's own weights in
 models/, and fails if that file can't be used rather than falling back to others.
 
+--dataset scores one or more dataset folders (each with slots.json, labels.csv and
+frames/, as eval/convert_cnrext.py and convert_ndispark.py write them) in one run,
+each with its own slot layout; slot ids and frames are reported as
+<folder name>/<id>. It replaces --labels, --frames-dir and --slots:
+
+    python slotsight/eval/evaluate.py --dataset D:/ndis/camera-60 --dataset D:/ndis/camera-62 --exclude "tune/*"
+
 Detections are cached in slotsight/data/eval_cache.json (keyed by model, file
 and file modification time), so re-running with other thresholds does not
 repeat inference. Per-row results go to slotsight/data/eval_predictions.csv.
@@ -48,6 +55,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import dataclasses
 import json
 import sys
 from collections import Counter, defaultdict
@@ -287,6 +295,15 @@ def run_pipeline(
     return outcomes
 
 
+def prefixed(outcome: Outcome, prefix: str) -> Outcome:
+    """The outcome with its frame and slot id under `prefix` (one --dataset folder), so
+    several datasets with their own layouts can be scored together."""
+    if not prefix:
+        return outcome
+    label = dataclasses.replace(outcome.label, frame=f"{prefix}/{outcome.label.frame}", slot_id=f"{prefix}/{outcome.label.slot_id}")
+    return dataclasses.replace(outcome, label=label)
+
+
 # --- Scoring -----------------------------------------------------------------
 
 
@@ -312,8 +329,11 @@ def verdict(passed: bool | None) -> str:
     return "NO DATA" if passed is None else ("PASS" if passed else "FAIL")
 
 
-def score(outcomes: list[Outcome], slot_ids: list[str]) -> dict[str, Any]:
-    """Compute every metric from the paired outcomes. Pure, so it can be checked without a model."""
+def score(outcomes: list[Outcome], slot_ids: list[str], layouts: dict[str, set[str]] | None = None) -> dict[str, Any]:
+    """Compute every metric from the paired outcomes. Pure, so it can be checked without a model.
+
+    `layouts` (several --dataset folders): each folder name's own slot ids, so a frame
+    counts as fully labeled when every slot of its own layout is labeled."""
     overall = accuracy_block(outcomes)
     confusion = Counter((outcome.label.true_status, outcome.shown) for outcome in outcomes)
 
@@ -328,7 +348,11 @@ def score(outcomes: list[Outcome], slot_ids: list[str]) -> dict[str, Any]:
     for outcome in outcomes:
         frames[outcome.label.frame].append(outcome)
     all_slots = set(slot_ids)
-    complete = {name: rows for name, rows in frames.items() if {row.label.slot_id for row in rows} == all_slots}
+
+    def expected(frame: str) -> set[str]:
+        return layouts[frame.split("/", 1)[0]] if layouts else all_slots
+
+    complete = {name: rows for name, rows in frames.items() if {row.label.slot_id for row in rows} == expected(name)}
     count_errors = []
     for rows in complete.values():
         shown_free = sum(row.shown == "vacant" for row in rows)
@@ -532,9 +556,10 @@ def append_to_evaluation(report: str, path: Path = EVALUATION_DOC) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--labels", type=Path, default=DEFAULT_LABELS, help="labels CSV (default slotsight/eval/labels.csv)")
-    parser.add_argument("--frames-dir", type=Path, default=DEFAULT_FRAMES_DIR, help="folder the frame paths are relative to")
-    parser.add_argument("--slots", type=Path, default=slotsight.CONFIG_PATH, help="slot polygons (default config/slots.json)")
+    parser.add_argument("--labels", type=Path, help="labels CSV (default slotsight/eval/labels.csv)")
+    parser.add_argument("--frames-dir", type=Path, help="folder the frame paths are relative to (default slotsight/data/eval_frames/)")
+    parser.add_argument("--slots", type=Path, help="slot polygons (default config/slots.json)")
+    parser.add_argument("--dataset", type=Path, action="append", default=[], help="dataset folder with slots.json, labels.csv and frames/ (repeatable; replaces --labels, --frames-dir and --slots)")
     parser.add_argument("--overlap-threshold", type=float, help="override overlap_threshold from settings.txt")
     parser.add_argument("--review-threshold", type=float, help="override review_threshold from settings.txt")
     parser.add_argument("--inference-size", type=int, choices=(640, 960, 1280), help="override inference_size from settings.txt (Ultralytics models)")
@@ -548,13 +573,21 @@ def main() -> int:
     parser.add_argument("--write", action="store_true", help="add the report to slotsight/docs/evaluation.md")
     args = parser.parse_args()
 
-    slotsight.CONFIG_PATH = args.slots
+    if args.dataset and (args.labels or args.frames_dir or args.slots):
+        print("--dataset replaces --labels, --frames-dir and --slots; give one or the other", file=sys.stderr)
+        return 1
+    if args.dataset:
+        sources = [(folder / "labels.csv", folder / "frames", folder / "slots.json", folder.name) for folder in args.dataset]
+        if len({prefix for *_, prefix in sources}) < len(sources):
+            print("--dataset folders need different names (they prefix the slot ids)", file=sys.stderr)
+            return 1
+    else:
+        sources = [(args.labels or DEFAULT_LABELS, args.frames_dir or DEFAULT_FRAMES_DIR, args.slots or slotsight.CONFIG_PATH, "")]
+    slotsight.CONFIG_PATH = sources[0][2]
     if args.inference_size:
         # Applies to this run only: detect_vehicles reads it through load_settings().
         real_load_settings = slotsight.load_settings
         slotsight.load_settings = lambda: {**real_load_settings(), "inference_size": args.inference_size}
-    slots = slotsight.load_slots()
-    slot_ids = [str(slot["id"]) for slot in slots]
     settings = slotsight.load_settings()
     if args.classifier_weights is not None:
         if not args.classifier_weights.is_file():
@@ -567,10 +600,22 @@ def main() -> int:
     overlap = settings["overlap_threshold"] if args.overlap_threshold is None else args.overlap_threshold
     review = settings["review_threshold"] if args.review_threshold is None else args.review_threshold
     empty_check = settings["empty_check_threshold"] if args.empty_check_threshold is None else args.empty_check_threshold
+    outcomes: list[Outcome] = []
+    slot_ids: list[str] = []
+    partly_hidden: list[str] = []
     try:
-        labels = select_frames(read_labels(args.labels, slot_ids), args.only, args.exclude)
-        # A cache miss with no model loaded raises DetectionError below.
-        outcomes = run_pipeline(labels, slots, args.frames_dir, overlap, review, None if args.no_cache else DEFAULT_CACHE, empty_check)
+        for labels_path, frames_dir, slots_path, prefix in sources:
+            if not slots_path.is_file() and args.dataset:
+                raise LabelError(f"{slots_path} not found")
+            slotsight.CONFIG_PATH = slots_path
+            slots = slotsight.load_slots()
+            ids = [str(slot["id"]) for slot in slots]
+            labels = select_frames(read_labels(labels_path, ids), args.only, args.exclude)
+            # A cache miss with no model loaded raises DetectionError below.
+            found = run_pipeline(labels, slots, frames_dir, overlap, review, None if args.no_cache else DEFAULT_CACHE, empty_check)
+            outcomes += [prefixed(outcome, prefix) for outcome in found]
+            slot_ids += [f"{prefix}/{slot_id}" if prefix else slot_id for slot_id in ids]
+            partly_hidden += [f"{prefix}/{slot_id}" if prefix else slot_id for slot_id in sorted(slotsight.partly_hidden_ids(slots))]
     except LabelError as error:
         print(error, file=sys.stderr)
         return 1
@@ -583,18 +628,21 @@ def main() -> int:
         print(f"--classifier-weights: {slotsight.slot_classifier.status()['message']}", file=sys.stderr)
         return 1
 
-    results = score(outcomes, slot_ids)
+    layouts = None
+    if args.dataset:
+        layouts = {prefix: {slot_id for slot_id in slot_ids if slot_id.startswith(f"{prefix}/")} for *_, prefix in sources}
+    results = score(outcomes, slot_ids, layouts)
     report = render_report(
         results,
         {
-            "labels": args.labels.name + "".join(f" --only {p}" for p in args.only) + "".join(f" --exclude {p}" for p in args.exclude),
+            "labels": (", ".join(f"{prefix}/labels.csv" for *_, prefix in sources) if args.dataset else sources[0][0].name) + "".join(f" --only {p}" for p in args.only) + "".join(f" --exclude {p}" for p in args.exclude),
             "note": args.note,
             "slot_ids": slot_ids,
             "model": slotsight.model_status()["name"]
             + (f" + slot classifier ({slotsight.slot_classifier.status().get('weights')})" if slotsight.load_settings()["slot_classifier"] and slotsight.slot_classifier.weights_path() else " (detector alone)"),
             "size": slotsight.load_settings()["inference_size"],
             "empty_check": empty_check,
-            "partly_hidden": sorted(slotsight.partly_hidden_ids(slots)),
+            "partly_hidden": partly_hidden,
             "overlap": overlap,
             "review": review,
         },
