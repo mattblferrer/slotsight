@@ -73,6 +73,7 @@ function slotLabel(item, readingTime = state.readingTime) {
   if (item.raw_status && item.raw_status !== item.status)
     parts.push(`latest frame: ${(STATUS_NAMES[item.raw_status] || item.raw_status).toLowerCase()}, confirming`);
   if (item.reason) parts.push(item.reason);
+  else if (item.partly_hidden) parts.push("partly hidden: never shown as free");
   parts.push(`${Math.round((item.confidence ?? 0) * 100)}% confidence`);
   if (item.updated_at) parts.push(timeOnly(item.updated_at));
   return parts.join(" / ");
@@ -99,12 +100,16 @@ function createSlotEls(id) {
   chip.className = "slot-chip";
   chip.setAttribute("aria-hidden", "true");
   const glyph = document.createElement("b");
-  return { shape, hit, chip, glyph, status: null, pointsKey: "", markTimer: null };
+  // Hatching over a slot marked partly hidden (it is never shown as free).
+  const hatch = document.createElementNS(SVG_NS, "polygon");
+  hatch.setAttribute("class", "slot-hatch");
+  return { shape, hatch, hit, chip, glyph, status: null, pointsKey: "", markTimer: null };
 }
 
 function removeSlotEls(els) {
   clearTimeout(els.markTimer);
   els.shape.remove();
+  els.hatch.remove();
   els.hit.remove();
   els.chip.remove();
 }
@@ -124,6 +129,26 @@ function markChanged(els) {
   }, CHANGE_MARK_MS);
 }
 
+// A diagonal hatch for slots marked partly hidden, shared by the map and the editor.
+function hatchPattern() {
+  const defs = document.createElementNS(SVG_NS, "defs");
+  const pattern = document.createElementNS(SVG_NS, "pattern");
+  pattern.id = "partlyHiddenHatch";
+  pattern.setAttribute("patternUnits", "userSpaceOnUse");
+  pattern.setAttribute("width", "1.5");
+  pattern.setAttribute("height", "1.5");
+  pattern.setAttribute("patternTransform", "rotate(45)");
+  const line = document.createElementNS(SVG_NS, "line");
+  line.setAttribute("class", "hatch-line");
+  line.setAttribute("x1", "0");
+  line.setAttribute("y1", "0");
+  line.setAttribute("x2", "0");
+  line.setAttribute("y2", "1.5");
+  pattern.appendChild(line);
+  defs.appendChild(pattern);
+  return defs;
+}
+
 // Returns the ids of slots whose status changed since the last render.
 function renderMap(data) {
   state.slots = data.slots || [];
@@ -135,6 +160,7 @@ function renderMap(data) {
     shapes.setAttribute("viewBox", "0 0 100 100");
     shapes.setAttribute("preserveAspectRatio", "none");
     shapes.setAttribute("aria-hidden", "true");
+    shapes.appendChild(hatchPattern());
     layer.appendChild(shapes);
   }
   const seen = new Set();
@@ -147,7 +173,7 @@ function renderMap(data) {
     let els = mapEls.get(item.id);
     if (!els) {
       els = createSlotEls(item.id);
-      shapes.appendChild(els.shape);
+      shapes.append(els.shape, els.hatch);
       layer.append(els.hit, els.chip);
       mapEls.set(item.id, els);
     } else if (els.status !== status) {
@@ -164,13 +190,16 @@ function renderMap(data) {
     if (els.pointsKey !== pointsKey) {
       els.pointsKey = pointsKey;
       els.shape.setAttribute("points", points.map(([x, y]) => `${x},${y}`).join(" "));
+      els.hatch.setAttribute("points", els.shape.getAttribute("points"));
       els.hit.style.clipPath = `polygon(${points.map(([x, y]) => `${x}% ${y}%`).join(",")})`;
       // Pin the chip at the polygon's centre, kept far enough from the edges to stay readable.
       const centre = (axis) => points.reduce((sum, point) => sum + Number(point[axis]), 0) / points.length;
       els.chip.style.left = `${Math.min(95, Math.max(5, centre(0)))}%`;
       els.chip.style.top = `${Math.min(96, Math.max(4, centre(1)))}%`;
     }
-    els.hit.setAttribute("aria-label", slotLabel(item));
+    const hidden = Boolean(state.slotConfig?.[index]?.partly_hidden ?? item.partly_hidden);
+    els.hatch.classList.toggle("is-shown", hidden);
+    els.hit.setAttribute("aria-label", slotLabel({ ...item, partly_hidden: hidden }));
     els.glyph.textContent = STATUS_GLYPHS[status];
     if (els.chip.firstChild?.nodeValue !== item.id || els.chip.childNodes.length !== 2) {
       els.chip.replaceChildren(item.id, els.glyph);
@@ -183,6 +212,7 @@ function renderMap(data) {
     }
   }
   $("mapFootnote").textContent = `Polygon view / ${state.slots.length} slots`;
+  $("legendPartlyHidden").hidden = !state.slots.some((item, index) => state.slotConfig?.[index]?.partly_hidden ?? item.partly_hidden);
   // A still pointer gets no new pointer event when the reading changes:
   // refresh an open tooltip from the new data instead of leaving the old reading.
   if (state.hoverId !== null) {
@@ -472,10 +502,7 @@ async function refresh() {
     const data = await response.json();
     if (state.editing) return;
     state.offline = false;
-    state.slotConfig = data.slots.map((item) => ({
-      id: item.id,
-      points: item.points,
-    }));
+    state.slotConfig = data.slots.map((item) => slotConfigOf(item));
     state.lotName = data.lot_name || state.lotName;
     state.reviewThreshold = data.review_threshold ?? state.reviewThreshold;
     render(data);
@@ -624,7 +651,12 @@ function undoLayout() {
 function slotBounds(points) {
   const xs = points.map((point) => point[0]);
   const ys = points.map((point) => point[1]);
-  return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs) };
+  return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+}
+
+// A slot as saved in slots.json: its id, points and, only when set, partly_hidden.
+function slotConfigOf(item) {
+  return item.partly_hidden ? { id: item.id, points: item.points, partly_hidden: true } : { id: item.id, points: item.points };
 }
 
 function renderEditor() {
@@ -649,6 +681,14 @@ function renderEditor() {
     remove.title = `Delete ${slot.id}`;
     remove.setAttribute("aria-label", `Delete ${slot.id}`);
     remove.textContent = "×";
+    const hidden = document.createElement("button");
+    hidden.type = "button";
+    hidden.className = "editor-hidden";
+    hidden.dataset.hiddenSlot = index;
+    hidden.title = `${slot.id}: partly hidden (a tree or pillar in front), never shown as free`;
+    hidden.setAttribute("aria-label", `${slot.id} partly hidden, never shown as free`);
+    hidden.setAttribute("aria-pressed", String(Boolean(slot.partly_hidden)));
+    polygon.classList.toggle("is-partly-hidden", Boolean(slot.partly_hidden));
     const handles = slot.points.map((point, pointIndex) => {
       const handle = document.createElement("button");
       handle.type = "button";
@@ -659,8 +699,8 @@ function renderEditor() {
       handle.setAttribute("aria-label", `Move ${slot.id} corner ${pointIndex + 1}. Arrow keys nudge it.`);
       return handle;
     });
-    nodes.push(label, remove, ...handles);
-    return { polygon, label, remove, handles };
+    nodes.push(label, remove, hidden, ...handles);
+    return { polygon, label, remove, hidden, handles };
   });
   if (editor.drawing) nodes.push(editor.drawing.preview);
   layer.replaceChildren(...nodes);
@@ -678,6 +718,8 @@ function positionEditorSlot(index) {
   els.label.style.top = `${box.top}%`;
   els.remove.style.left = `${box.right}%`;
   els.remove.style.top = `${box.top}%`;
+  els.hidden.style.left = `${(box.left + box.right) / 2}%`;
+  els.hidden.style.top = `${box.bottom}%`;
   slot.points.forEach(([x, y], pointIndex) => {
     const handle = els.handles[pointIndex];
     if (!handle) return;
@@ -766,6 +808,22 @@ $("editLayout").addEventListener("click", async () => {
 });
 $("cancelLayout").addEventListener("click", cancelEditing);
 $("undoLayout").addEventListener("click", undoLayout);
+
+// Mark or unmark a slot as partly hidden: it is then never shown as free (R-07).
+$("editorLayer").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-hidden-slot]");
+  if (!button) return;
+  const index = Number(button.dataset.hiddenSlot);
+  const slot = state.slotConfig[index];
+  if (!slot) return;
+  pushUndo();
+  if (slot.partly_hidden) delete slot.partly_hidden;
+  else slot.partly_hidden = true;
+  renderMap({ slots: state.slots });
+  renderEditor();
+  editor.els[index]?.hidden.focus();
+  showToast(slot.partly_hidden ? `${slot.id} marked partly hidden: never shown as free.` : `${slot.id} no longer marked partly hidden.`, undoLayout);
+});
 
 $("editorLayer").addEventListener("click", (event) => {
   const button = event.target.closest("[data-delete-slot]");
@@ -1246,7 +1304,7 @@ $("openSettings").addEventListener("click", async () => {
   if (!data) return;
   showSettings(data);
   // The saved layout, each id with its own points (never the unsaved edit's).
-  const slots = data.slots.map((item) => ({ id: item.id, points: item.points }));
+  const slots = data.slots.map((item) => slotConfigOf(item));
   $("configInput").value = JSON.stringify(slots, null, 2);
   $("applyJson").disabled = state.editing;
   $("jsonMessage").classList.remove("is-error");

@@ -94,7 +94,7 @@ def test_condition_ratios_and_r05_verdicts():
 
 def test_r07_fails_only_on_wrong_confident_occluded_readings():
     results = evaluate.score(OUTCOMES, ["L", "R"])
-    assert results["occluded"] == {"n": 3, "correct": 1, "unknown": 1, "wrong": 1, "false_free": 1, "verdict": "FAIL"}
+    assert results["occluded"] == {"n": 3, "correct": 1, "unknown": 1, "wrong": 1, "false_free": 1, "wrong_taken": 0, "verdict": "FAIL"}
     safe = [o for o in OUTCOMES if o.label.frame != "f3"]
     assert evaluate.score(safe, ["L", "R"])["r07"] == "PASS"
 

@@ -101,6 +101,7 @@ class Outcome:
     raw: str  # before the review threshold: occupied or vacant
     confidence: float
     flagged: bool = False  # the "doesn't look empty" check turned a vacant reading into unknown
+    held: bool = False  # the slot is marked partly hidden in the layout, so "vacant" was shown as unknown
 
     @property
     def correct(self) -> bool:
@@ -271,7 +272,13 @@ def run_pipeline(
         shown_by_id = {result["id"]: result for result in shown}
         for label in frame_labels:
             result = shown_by_id[label.slot_id]
-            outcomes.append(Outcome(label, result["status"], raw_status[label.slot_id], result["confidence"], result.get("reason") == appearance.REASON))
+            outcomes.append(
+                Outcome(
+                    label, result["status"], raw_status[label.slot_id], result["confidence"],
+                    flagged=result.get("reason") == appearance.REASON,
+                    held=result.get("reason") == classifier.PARTLY_HIDDEN_REASON,
+                )
+            )
         if index % 25 == 0:
             print(f"  {index}/{len(by_frame)} frames", file=sys.stderr)
     if cache_path and cache_changed:
@@ -368,11 +375,14 @@ def score(outcomes: list[Outcome], slot_ids: list[str]) -> dict[str, Any]:
         "unknown": sum(outcome.shown == "unknown" for outcome in occluded),
         "wrong": len(wrong),
         "false_free": sum(outcome.false_free for outcome in occluded),
+        # Strict scoring (decided 2026-12-08): both directions count as wrong; reported split.
+        "wrong_taken": sum(outcome.label.true_status == "vacant" and outcome.shown == "occupied" for outcome in occluded),
         "verdict": verdict(None if not occluded else not wrong),
     }
     # What the review threshold did: rows it turned into "unknown", and how many of
     # those raw guesses would have been wrong (errors it prevented).
-    held = [outcome for outcome in outcomes if outcome.shown == "unknown"]
+    # (Readings held by the partly hidden rule are counted separately, below.)
+    held = [outcome for outcome in outcomes if outcome.shown == "unknown" and not outcome.held]
     low_confidence = {
         "n": len(held),
         "raw_wrong": sum(outcome.raw != outcome.label.true_status for outcome in held),
@@ -391,8 +401,17 @@ def score(outcomes: list[Outcome], slot_ids: list[str]) -> dict[str, Any]:
         "false_free_without": without_block["false_free"],
     }
 
+    # Slots marked partly hidden in the layout are never shown free (classifier.PARTLY_HIDDEN_REASON).
+    hidden_held = [outcome for outcome in outcomes if outcome.held]
+    partly_hidden = {
+        "held": len(hidden_held),
+        "prevented": sum(outcome.label.true_status == "occupied" for outcome in hidden_held),
+        "cost": sum(outcome.label.true_status == "vacant" for outcome in hidden_held),
+    }
+
     return {
         "empty_check": empty_check,
+        "partly_hidden": partly_hidden,
         "overall": overall,
         "r01": verdict(None if overall["accuracy"] is None else overall["accuracy"] >= ACCURACY_TARGET),
         "confusion": confusion,
@@ -450,10 +469,19 @@ def render_report(results: dict[str, Any], context: dict[str, Any]) -> str:
         f"- Free count: mean absolute error {mean_error} slots; "
         f"over-reported in {free['over_reported']} frames; {free['skipped_frames']} frames skipped (not every slot labeled)",
         f"- Occluded slots: {occluded['correct']} correct, {occluded['unknown']} unknown, {occluded['wrong']} wrong "
-        f"({occluded['false_free']} shown free while occupied)",
+        f"({occluded['false_free']} shown free while occupied, {occluded['wrong_taken']} shown taken while free)",
         f"- \"Doesn't look empty\" check (threshold {context.get('empty_check', 0):g}): changed {results['empty_check']['flagged']} vacant readings to unknown, "
         f"{results['empty_check']['caught']} of them occupied (missed cars caught) and {results['empty_check']['cost']} truly vacant. "
         f"Without it: accuracy {pct(results['empty_check']['accuracy_without'])}, occupied shown as free {results['empty_check']['false_free_without']}",
+    ]
+    if context.get("partly_hidden"):
+        hidden = results["partly_hidden"]
+        lines.append(
+            f"- Slots marked partly hidden in the layout ({', '.join(context['partly_hidden'])}), never shown free: "
+            f"{hidden['held']} readings held as unknown, {hidden['prevented']} of them truly occupied (false free prevented) "
+            f"and {hidden['cost']} truly vacant"
+        )
+    lines += [
         f"- Shown as unknown by the review threshold: {held['n']}; of those, the raw guess would have been wrong {held['raw_wrong']} times "
         f"({held['raw_false_free']} false free)",
         "",
@@ -476,12 +504,12 @@ def write_predictions(path: Path, outcomes: list[Outcome]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as file:
         writer = csv.writer(file)
-        writer.writerow(["frame", "slot_id", "condition", "occluded", "true_status", "shown_status", "raw_status", "confidence", "correct", "empty_check_flagged"])
+        writer.writerow(["frame", "slot_id", "condition", "occluded", "true_status", "shown_status", "raw_status", "confidence", "correct", "empty_check_flagged", "partly_hidden_held"])
         for outcome in outcomes:
             label = outcome.label
             writer.writerow(
                 [label.frame, label.slot_id, label.condition, int(label.occluded), label.true_status,
-                 outcome.shown, outcome.raw, outcome.confidence, int(outcome.correct), int(outcome.flagged)]
+                 outcome.shown, outcome.raw, outcome.confidence, int(outcome.correct), int(outcome.flagged), int(outcome.held)]
             )
 
 
@@ -566,6 +594,7 @@ def main() -> int:
             + (f" + slot classifier ({slotsight.slot_classifier.status().get('weights')})" if slotsight.load_settings()["slot_classifier"] and slotsight.slot_classifier.weights_path() else " (detector alone)"),
             "size": slotsight.load_settings()["inference_size"],
             "empty_check": empty_check,
+            "partly_hidden": sorted(slotsight.partly_hidden_ids(slots)),
             "overlap": overlap,
             "review": review,
         },

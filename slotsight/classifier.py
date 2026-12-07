@@ -172,7 +172,27 @@ class SlotClassifier:
         return [(float(p_vacant), float(p_occupied)) for p_vacant, p_occupied in probabilities]
 
 
-def combine(detector_results: list[dict[str, Any]], probabilities: list[tuple[float, float]] | None, review_threshold: float) -> list[dict[str, Any]]:
+# A slot the operator marked partly hidden (a tree, pillar or sign permanently in front of
+# it) is never shown as free: a car behind the obstruction can fool both models at once
+# (R-07, decided 2026-12-08). It can still show occupied, or unknown.
+PARTLY_HIDDEN_REASON = "partly hidden: never shown as free"
+
+
+def hold_partly_hidden(entry: dict[str, Any], review_threshold: float) -> dict[str, Any]:
+    """A "vacant" reading of a partly hidden slot becomes unknown, with its confidence
+    kept below the review threshold like every other unknown."""
+    if entry["status"] != "vacant":
+        return entry
+    confidence = min(entry["confidence"], max(0.0, round(review_threshold - 0.01, 2)))
+    return {**entry, "status": "unknown", "reason": PARTLY_HIDDEN_REASON, "confidence": confidence}
+
+
+def combine(
+    detector_results: list[dict[str, Any]],
+    probabilities: list[tuple[float, float]] | None,
+    review_threshold: float,
+    partly_hidden: set[str] | frozenset[str] = frozenset(),
+) -> list[dict[str, Any]]:
     """The classifier decides; the detector is a safety vote for "vacant".
 
     detector_results: classify_frame output (raw statuses and confidences).
@@ -182,9 +202,11 @@ def combine(detector_results: list[dict[str, Any]], probabilities: list[tuple[fl
     - classifier says vacant, detector confidently vacant too    -> vacant
     - classifier says vacant, detector disagrees or is unsure    -> unknown
     Without probabilities (no classifier), the detector's own results are used.
+    Slots in `partly_hidden` are never shown vacant (hold_partly_hidden), on either path.
     """
     if probabilities is None:
-        return [{**result, "status": result["status"] if result["confidence"] >= review_threshold else "unknown", "method": "detector"} for result in detector_results]
+        results = [{**result, "status": result["status"] if result["confidence"] >= review_threshold else "unknown", "method": "detector"} for result in detector_results]
+        return [hold_partly_hidden(result, review_threshold) if result["id"] in partly_hidden else result for result in results]
     combined = []
     for result, (p_vacant, p_occupied) in zip(detector_results, probabilities):
         # How sure the detector is that the slot is empty.
@@ -210,5 +232,7 @@ def combine(detector_results: list[dict[str, Any]], probabilities: list[tuple[fl
         }
         if reason:
             entry["reason"] = reason
+        if result["id"] in partly_hidden:
+            entry = hold_partly_hidden(entry, review_threshold)
         combined.append(entry)
     return combined

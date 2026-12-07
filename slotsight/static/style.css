@@ -828,6 +828,19 @@ kbd {
   stroke: var(--unknown-edge);
   stroke-dasharray: 5 4;
 }
+/* A slot marked partly hidden (never shown as free) is hatched over its status colour. */
+.slot-hatch {
+  display: none;
+  fill: url(#partlyHiddenHatch);
+  pointer-events: none;
+}
+.slot-hatch.is-shown {
+  display: inline;
+}
+.hatch-line {
+  stroke: rgba(255, 255, 255, 0.7);
+  stroke-width: 0.45;
+}
 .lot-map.has-preview .slot-shape {
   fill-opacity: 0.6;
 }
@@ -1006,6 +1019,10 @@ kbd {
   border-color: var(--unknown-edge);
   border-style: dashed;
 }
+.legend-swatch.partly-hidden {
+  background: repeating-linear-gradient(-45deg, var(--muted) 0 2px, transparent 2px 5px);
+  border-color: var(--muted);
+}
 .map-footnote {
   font-size: var(--text-xs);
   color: var(--muted);
@@ -1075,6 +1092,28 @@ kbd {
 }
 .editor-delete:active {
   transform: translate(-50%, -50%) scale(0.9);
+}
+/* Toggles "partly hidden" for its slot: hatched when on. */
+.editor-hidden {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: var(--night);
+}
+.editor-hidden[aria-pressed="true"] {
+  background:
+    repeating-linear-gradient(-45deg, #ffffff 0 2px, transparent 2px 5px),
+    var(--sign);
+}
+.editor-hidden:active {
+  transform: translate(-50%, -50%) scale(0.9);
+}
+.editor-shapes polygon.is-partly-hidden {
+  fill: url(#partlyHiddenHatch);
 }
 /* A 28 px target around a 13 px dot: easy to grab without hiding the corner. */
 .editor-handle {

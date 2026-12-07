@@ -16,7 +16,7 @@
     />
     <link
       rel="stylesheet"
-      href="{{ url_for('static', filename='style.css', v='14') }}"
+      href="{{ url_for('static', filename='style.css', v='15') }}"
     />
   </head>
   <body>
@@ -120,6 +120,8 @@
           <p class="editor-hint" id="editorHint" hidden>
             Drag on the frame to draw a bay. Drag a corner to reshape it, or
             focus a corner and use the arrow keys (Shift for bigger steps).
+            The round button under a bay marks it partly hidden (a tree or
+            pillar in front of it): it is then never shown as free.
             Ctrl+Z undoes a change; Esc cancels the drag or the whole edit.
             Nothing is saved until you press Save layout.
           </p>
@@ -128,7 +130,8 @@
             <div class="legend">
               <span><i class="legend-swatch vacant"></i>Free</span
               ><span><i class="legend-swatch occupied"></i>Taken</span
-              ><span><i class="legend-swatch unknown"></i>Not sure, never counted as free</span>
+              ><span><i class="legend-swatch unknown"></i>Not sure, never counted as free</span
+              ><span id="legendPartlyHidden" hidden><i class="legend-swatch partly-hidden"></i>Partly hidden, never shown free</span>
             </div>
             <span class="map-footnote" id="mapFootnote"></span>
           </div>
@@ -345,6 +348,6 @@
         </div>
       </div>
     </dialog>
-    <script src="{{ url_for('static', filename='app.js', v='13') }}"></script>
+    <script src="{{ url_for('static', filename='app.js', v='14') }}"></script>
   </body>
 </html>

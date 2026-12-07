@@ -485,6 +485,74 @@ The run above is the verdict for the public reference lot: camera 3 with bay out
 - **R-05 passes:** evening 100.3 % and rain 108.5 % of daytime. Evening here is twilight (25 test frames, just after sunset or before sunrise); there is no night footage.
 - **R-07 fails:** of 1,008 partly hidden readings, 696 are correct and 243 unknown, but 69 are wrong with confidence, 47 of them an occupied slot shown as free (slot 297 behind a tree, and a dark car behind branches in 191). Outside these three slots, only 1 occupied slot in 6,048 readings was shown as free.
 
+### Accuracy run: 2026-12-08 02:34
+
+- Labels: labels.csv --exclude tune/* - Public reference lot: the verdict setup with the partly hidden rule on (slots 188, 191 and 297 marked partly_hidden in the layout, so they are never shown free)
+- 336 frames, 7056 labeled slot readings, 21 configured slots
+- Model: YOLO11 small + slot classifier (classifier-camera3-6tune.pt); inference size 640; overlap threshold 0.4; review threshold 0.7
+- Scoring: unknown counts as wrong for R-01, R-02 and R-05; R-07 allows correct or unknown on occluded slots
+
+| Requirement | Measure | Result | Target | Verdict |
+| --- | --- | --- | --- | --- |
+| R-01 | Per-slot accuracy | 82.1% (5790/7056) | >= 90% | **FAIL** |
+| R-02 | Free-count match rate | 35.7% (120/336 frames) | >= 90% | **FAIL** |
+| R-05 | Evening / daytime accuracy | 97.7% | >= 90% | PASS |
+| R-05 | Rain / daytime accuracy | 105.8% | >= 90% | PASS |
+| R-05 | Overall | | | **PASS** |
+| R-07 | Occluded slots shown wrong (not unknown) | 22 of 1008 | 0 | **FAIL** |
+
+- Coverage (slots not shown as unknown): 84.2%; accuracy on those: 97.4%
+- Occupied slots shown as free (the costly error): 1
+- Free count: mean absolute error 2.95 slots; over-reported in 1 frames; 0 frames skipped (not every slot labeled)
+- Occluded slots: 432 correct, 554 unknown, 22 wrong (0 shown free while occupied, 22 shown taken while free)
+- "Doesn't look empty" check (threshold 0.8): changed 241 vacant readings to unknown, 2 of them occupied (missed cars caught) and 239 truly vacant. Without it: accuracy 85.4%, occupied shown as free 3
+- Slots marked partly hidden in the layout (188, 191, 297), never shown free: 333 readings held as unknown, 49 of them truly occupied (false free prevented) and 284 truly vacant
+- Shown as unknown by the review threshold: 779; of those, the raw guess would have been wrong 239 times (107 false free)
+
+| Condition | Rows | Accuracy | Coverage | False free |
+| --- | --- | --- | --- | --- |
+| daytime | 4872 | 81.1% | 83.4% | 1 |
+| evening | 525 | 79.2% | 84.8% | 0 |
+| rain | 1659 | 85.8% | 86.5% | 0 |
+
+| True \ shown | occupied | vacant | unknown |
+| --- | --- | --- | --- |
+| occupied | 3838 | 1 | 274 |
+| vacant | 153 | 1952 | 838 |
+
+| Slot | Rows | Accuracy | Unknown | False free |
+| --- | --- | --- | --- | --- |
+| 604 | 336 | 95.5% | 14 | 0 |
+| 605 | 336 | 86.6% | 26 | 0 |
+| 606 | 336 | 72.0% | 66 | 0 |
+| 187 | 336 | 81.8% | 45 | 0 |
+| 188 | 336 | 47.6% | 164 | 0 |
+| 189 | 336 | 93.5% | 18 | 0 |
+| 190 | 336 | 94.3% | 10 | 0 |
+| 191 | 336 | 49.7% | 168 | 0 |
+| 192 | 336 | 96.4% | 10 | 0 |
+| 193 | 336 | 91.7% | 24 | 0 |
+| 221 | 336 | 97.0% | 9 | 0 |
+| 222 | 336 | 89.0% | 35 | 0 |
+| 223 | 336 | 92.6% | 22 | 0 |
+| 224 | 336 | 88.7% | 32 | 0 |
+| 225 | 336 | 85.7% | 43 | 0 |
+| 262 | 336 | 91.7% | 24 | 0 |
+| 263 | 336 | 87.5% | 42 | 0 |
+| 297 | 336 | 31.2% | 222 | 0 |
+| 298 | 336 | 85.4% | 44 | 1 |
+| 299 | 336 | 83.0% | 44 | 0 |
+| 300 | 336 | 82.1% | 50 | 0 |
+
+#### The partly hidden rule (2026-12-08)
+
+The run above is the verdict setup with one change in the dashboard's behaviour: a slot marked `"partly_hidden": true` in the layout is never shown as free (it shows taken or not sure), because a car behind a permanent obstruction can fool the classifier and the detector at once. Slots 188, 191 and 297 are marked in a copy of the bay layout. The rule reads the layout, never the labels' "partly hidden" column, so it is scored independently. Before choosing it, the alternatives were replayed on the same frames: a stricter review threshold of 0.95 on those slots alone still left 12 occupied readings shown as free, and showing them always as unknown left them unmonitored.
+
+- **The costly error is gone on the tree slots:** occupied shown as free 47 → 0 there (48 → 1 overall; the remaining one is slot 298). The rule held 333 readings as unknown: 49 were truly occupied (false free prevented) and 284 truly vacant (the cost).
+- **R-07 still fails under its strict scoring** (decided 2026-12-08: a wrong confident reading in either direction counts): 22 of 1,008 partly hidden readings are wrong, all of them free slots shown as taken, the safe direction. That is down from 69.
+- **The cost lands on R-01 and R-02:** R-01 85.8 → 82.1 %, R-02 41.1 → 35.7 %, since a held slot is never counted as free. R-05 still passes (evening 97.7 %, rain 105.8 % of daytime).
+- On the tree slots themselves accuracy drops to 31-50 %, almost all of it unknown: SlotSight now says it can't tell rather than guessing.
+
 ## R-04: Update interval
 
 ### R-04 timing run: 2026-11-17 04:03

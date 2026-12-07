@@ -13,7 +13,7 @@
       type="font/woff2"
       crossorigin
     />
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='14') }}" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='15') }}" />
   </head>
   <body>
     <header class="topbar" id="topbar">
@@ -120,6 +120,13 @@
                   <strong>Save layout</strong> when they all fit. Nothing changes
                   until you save, and Undo takes back any step.
                 </p>
+                <p>
+                  If a tree, pillar or sign stands in front of a bay all the
+                  time, press the round button under it to mark it
+                  <strong>partly hidden</strong>. A car behind the obstruction
+                  can fool the camera into seeing an empty bay, so a marked bay
+                  is never shown as free: it shows taken or not sure.
+                </p>
                 <p class="guide-note">
                   Saving a changed layout also makes the current photo the
                   camera reference, which SlotSight later compares against to
@@ -166,6 +173,13 @@
                   The reading wasn't clear enough, for example in poor light or
                   when something blocks the view. A bay that is not sure is
                   never counted as free, so the free count errs on the safe side.
+                </dd>
+              </div>
+              <div>
+                <dt><i class="legend-swatch partly-hidden"></i>Hatched</dt>
+                <dd>
+                  A bay you marked partly hidden. It is never shown as free,
+                  only taken or not sure.
                 </dd>
               </div>
             </dl>

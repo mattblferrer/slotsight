@@ -524,7 +524,13 @@ def decide(frame, slots: list[dict[str, Any]], detections, settings: dict[str, A
     detector_results = classify_frame(frame, slots, detections, settings["overlap_threshold"])
     if probabilities is None:
         probabilities = slot_probabilities(frame, slots, settings)
-    return classifier.combine(detector_results, probabilities, settings["review_threshold"])
+    return classifier.combine(detector_results, probabilities, settings["review_threshold"], partly_hidden_ids(slots))
+
+
+def partly_hidden_ids(slots: list[dict[str, Any]]) -> set[str]:
+    """Slots the operator marked partly hidden (`"partly_hidden": true` in slots.json):
+    never shown as free (classifier.PARTLY_HIDDEN_REASON)."""
+    return {str(slot["id"]) for slot in slots if slot.get("partly_hidden") is True}
 
 
 def apply_review_threshold(results: list[dict[str, Any]], review_threshold: float) -> list[dict[str, Any]]:
@@ -683,6 +689,8 @@ def snapshot(
     review_threshold = settings["review_threshold"]
     if frame is None:
         apply_review_threshold(results, review_threshold)
+        hidden = partly_hidden_ids(slots)  # the demo, too, never shows a partly hidden slot free
+        results = [classifier.hold_partly_hidden(result, review_threshold) if result["id"] in hidden else result for result in results]
     if frame is not None:
         if smooth:
             # Frames of a video or live source: catch missed cars, then smooth.
@@ -697,6 +705,7 @@ def snapshot(
     unknown = sum(result["status"] == "unknown" for result in results)
     for result, slot in zip(results, slots):
         result["points"] = slot["points"]
+        result["partly_hidden"] = slot.get("partly_hidden") is True
         # Every slot is re-read on every frame, so each slot's last update is the frame's.
         result["updated_at"] = updated_at
     response = {
@@ -931,6 +940,8 @@ def slot_config_problem(slots: list[Any]) -> str | None:
             return f"Slot {slot_id} has points outside 0-100."
         if cv2.contourArea(cv2.convexHull(values)) < MIN_SLOT_AREA:
             return f"Slot {slot_id} has (almost) no area; its corners can't all lie on one line."
+        if "partly_hidden" in slot and not isinstance(slot["partly_hidden"], bool):
+            return f"Slot {slot_id}: partly_hidden must be true or false."
     return None
 
 
