@@ -62,7 +62,8 @@ slotsight/
   scripts/                 model installer (models.py) and the R-04 timing test
   tests/                   pytest suite (python -m pytest slotsight/tests)
   labeling.py              reading and saving hand labels (the /label page)
-  eval/                    accuracy evaluation: extract_frames.py, evaluate.py, labels.csv
+  eval/                    accuracy evaluation: extract_frames.py, evaluate.py, labels.csv,
+                           convert_cnrext.py (public reference lot)
   docs/                    requirements.md, PLAN.md, evaluation.md, recording-guide.md
 ```
 
@@ -144,6 +145,15 @@ python slotsight/eval/evaluate.py --exclude "tune/*" --note "test sessions" --wr
 ```
 
 While your own lot's footage was pending, the same classification code was run once on a subset of the public PKLot dataset (CC BY 4.0) as proxy evidence; the results are in [`slotsight/docs/evaluation.md`](slotsight/docs/evaluation.md). Those numbers come from other lots and camera views, so they don't show that this lot meets R-01, R-02 or R-05.
+
+Until footage of your own lot exists, the reference lot is one camera of the public **CNR-EXT** dataset ([CNRPark+EXT](http://cnrpark.it/), ODbL 1.0; Amato et al., *Expert Systems with Applications* 72, 2017): a fixed view over many days in sun, overcast and rain, with every slot labeled. Download `CNRPark+EXT.csv` and `CNR-EXT_FULL_IMAGE_1000x750.tar` from that site into one folder, unpack the tar there, and convert a camera into a dataset folder outside the repository:
+
+```powershell
+python slotsight/eval/convert_cnrext.py D:\cnr-ext --camera 3 --out D:\cnr-ext\camera3
+python slotsight/eval/evaluate.py --labels D:\cnr-ext\camera3\labels.csv --frames-dir D:\cnr-ext\camera3\frames --slots D:\cnr-ext\camera3\slots.json --exclude "tune/*"
+```
+
+Each capture day is one session, with one day per weather kept for tuning. Frames after sunset or before sunrise count as evening, and rainy days as rain. CNR-EXT doesn't mark partly hidden slots, so it can't give R-07's occluded-case verdict. The converted labels are a derived database under ODbL, so they stay local; only the results are published.
 
 The evaluation scores the classifier against hand-labeled frames for R-01 (per-slot accuracy), R-02 (free-count match), R-05 (evening and rain against daytime) and R-07 (occluded slots must be correct or unknown, never a wrong reading). Frames go in `slotsight/data/eval_frames/<set>/<session>/` (not tracked). The **Label frames** page (`/label`, linked under History) shows each frame with the slot layout: click a slot to set it occupied or vacant, shift-click to mark it partly hidden, and press Enter to save and move on. Labels are saved to `slotsight/eval/labels.csv`, one row per slot per frame:
 
