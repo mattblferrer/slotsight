@@ -44,7 +44,10 @@ train_classifier.py --dataset use:
   holding an evening image is "test", so the classifier is never tuned on night.
   Daytime-only sessions go to "tune" in seeded order until about a third of the
   camera's daytime images are there.
-- occluded stays blank: NDISPark doesn't mark partly hidden cars.
+- occluded: NDISPark doesn't mark partly hidden cars. A bay marked
+  "partly_hidden": true in the bays file (a permanent obstruction in front, such
+  as a tree) keeps the flag in slots.json and is labeled occluded in every frame,
+  as convert_cnrext.py --occluded-slot does; other bays stay blank.
 
 Usage (from the repository root):
 
@@ -191,6 +194,7 @@ def convert(
         if (folder / "labels.csv").exists():
             raise ConversionError(f"{folder} already holds labels.csv; choose a new --out folder.")
         slots = bays[camera]
+        hidden = {str(slot["id"]) for slot in slots if slot.get("partly_hidden") is True}
         rows, counts, ambiguous = [], Counter(), 0
         sessions: dict[str, list[dict]] = defaultdict(list)
         for image in sorted(images[camera], key=lambda item: item["utc"]):
@@ -222,7 +226,7 @@ def convert(
                     if status is None:
                         ambiguous += 1
                         continue
-                    rows.append({"frame": frame, "slot_id": slot_id, "true_status": status, "condition": image["condition"], "occluded": ""})
+                    rows.append({"frame": frame, "slot_id": slot_id, "true_status": status, "condition": image["condition"], "occluded": "1" if slot_id in hidden else ""})
                 target = folder / "frames" / frame
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source / image["split"] / "imgs" / image["file"], target)
@@ -238,6 +242,7 @@ def convert(
             writer.writerows(rows)
         camera_summary = {
             "slots": len(slots),
+            "partly_hidden": sorted(hidden),
             "tune_sessions": sorted(tune),
             "ambiguous_slot_readings": ambiguous,
             "counts": {

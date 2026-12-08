@@ -102,6 +102,18 @@ def test_converts_each_camera_with_conditions_from_the_capture_time(tmp_path):
     assert summary["cameras"]["60"]["counts"]["test"]["evening"] == {"frames": 1, "labels": 2}
 
 
+def test_a_bay_marked_partly_hidden_is_labeled_occluded_in_every_frame(tmp_path):
+    source = make_source(tmp_path / "src", {"train": [(NOON, [car(11, 39)]), (MIDNIGHT, [])]})
+    bays = {"60": [BAYS["60"][0], {**BAYS["60"][1], "partly_hidden": True}]}  # a tree in front of B
+    summary = nd.convert(source, tmp_path / "out", bays)
+    folder = tmp_path / "out" / "camera-60"
+    rows = read_rows(folder / "labels.csv")
+    assert {row["occluded"] for row in rows if row["slot_id"] == "B"} == {"1"}
+    assert {row["occluded"] for row in rows if row["slot_id"] == "A"} == {""}
+    assert json.loads((folder / "slots.json").read_text(encoding="utf-8"))[1]["partly_hidden"] is True
+    assert summary["cameras"]["60"]["partly_hidden"] == ["B"]
+
+
 def test_refuses_to_overwrite_and_reports_bad_input(tmp_path):
     source = make_source(tmp_path / "src", {"train": [(NOON, [])]})
     nd.convert(source, tmp_path / "out", BAYS)

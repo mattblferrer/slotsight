@@ -53,7 +53,7 @@ SEED = 0
 VALIDATION_SHARE = 0.15
 
 
-def load_set(slots: list[dict], labels_path: Path, frames_dir: Path, only: list[str], exclude: list[str]) -> list[tuple[np.ndarray, np.ndarray]]:
+def load_set(slots: list[dict], labels_path: Path, frames_dir: Path, only: list[str], exclude: list[str], margin: float = 0.0) -> list[tuple[np.ndarray, np.ndarray]]:
     """[(patches, targets)] per labeled frame; targets 1 = occupied."""
     points = {str(slot["id"]): slot["points"] for slot in slots}
     by_frame: dict[str, dict[str, str]] = defaultdict(dict)
@@ -72,7 +72,7 @@ def load_set(slots: list[dict], labels_path: Path, frames_dir: Path, only: list[
         if image is None:
             print(f"skipping unreadable frame {frame}", file=sys.stderr)
             continue
-        patches = np.stack([classifier.warp_slot(image, points[slot_id]) for slot_id in statuses])
+        patches = np.stack([classifier.warp_slot(image, points[slot_id], margin) for slot_id in statuses])
         targets = np.array([1 if status == "occupied" else 0 for status in statuses.values()])
         frames.append((patches, targets))
     return frames
@@ -152,7 +152,17 @@ def main() -> int:
     parser.add_argument("--from-scratch", action="store_true", help="don't start from the base weights")
     parser.add_argument("--epochs", type=int, help="default 8 from scratch, 5 when fine-tuning")
     parser.add_argument("--out", type=Path, default=slotsight.MODELS_DIR / classifier.LOCAL_WEIGHTS)
+    parser.add_argument("--margin", type=float, help="context around each slot, as a share of its size (default: the base weights' margin when fine-tuning, else 0)")
     args = parser.parse_args()
+    base = slotsight.MODELS_DIR / classifier.BASE_WEIGHTS
+    start = None if args.from_scratch or not base.exists() else base
+    # A fine-tune keeps the margin its start weights were trained with.
+    start_margin = classifier.weights_margin(classifier.weights_info(start)) if start else 0.0
+    margin = start_margin if args.margin is None else args.margin
+    if not 0.0 <= margin <= 1.0:
+        parser.error("--margin must be between 0 and 1")
+    if start and margin != start_margin:
+        print(f"Note: {base.name} was trained with margin {start_margin:g}; fine-tuning it with {margin:g}.", file=sys.stderr)
 
     sources = []
     if args.dataset:
@@ -165,10 +175,10 @@ def main() -> int:
                 print(f"{folder.name}: training on its tune/* frames only (pass --only to choose others).", flush=True)
             # Only the folder name is recorded: full paths would leak local user names into the repo.
             name = folder.name + (f" ({', '.join(only)})" if only else "")
-            sources.append((name, load_set(slots, folder / "labels.csv", folder / "frames", only, args.exclude)))
+            sources.append((name, load_set(slots, folder / "labels.csv", folder / "frames", only, args.exclude, margin)))
     else:
         only = args.only or ["tune/*"]  # never train on the test sessions
-        frames = load_set(slotsight.load_slots(), slotsight.LABELS_PATH, slotsight.EVAL_FRAMES_DIR, only, args.exclude)
+        frames = load_set(slotsight.load_slots(), slotsight.LABELS_PATH, slotsight.EVAL_FRAMES_DIR, only, args.exclude, margin)
         sources.append((f"eval/labels.csv ({', '.join(only)})", frames))
     frames = [frame for _, items in sources for frame in items]
     if not frames:
@@ -177,8 +187,6 @@ def main() -> int:
     random.Random(SEED).shuffle(frames)
     held = max(1, int(len(frames) * VALIDATION_SHARE)) if len(frames) >= 5 else 0
     validation, training = frames[:held], frames[held:]
-    base = slotsight.MODELS_DIR / classifier.BASE_WEIGHTS
-    start = None if args.from_scratch or not base.exists() else base
     epochs = args.epochs or (5 if start else 8)
     learning_rate = 5e-4 if start else 2e-3
     patches = sum(len(targets) for _, targets in training)
@@ -194,6 +202,7 @@ def main() -> int:
         "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "sources": [name for name, _ in sources],
         "start": start.name if start else None,
+        "margin": margin,
         "frames": len(training),
         "patches": patches,
         "epochs": epochs,

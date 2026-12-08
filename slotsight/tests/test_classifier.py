@@ -81,6 +81,40 @@ def test_a_slot_drawn_to_the_frame_edge_has_no_black_border():
         assert patch.min() == 200, points
 
 
+def test_a_context_margin_widens_the_patch_around_the_slot():
+    frame = np.zeros((480, 640, 3), np.uint8)
+    frame[120:361, 160:481] = 200  # a bright slot (corners included) on dark ground
+    points = [[25, 25], [75, 25], [75, 75], [25, 75]]
+    assert classifier.warp_slot(frame, points).min() == 200  # the slot alone
+    with_context = classifier.warp_slot(frame, points, 0.15)
+    assert with_context.shape == (classifier.PATCH, classifier.PATCH, 3)
+    assert with_context[0].max() == 0 and with_context[classifier.PATCH // 2, classifier.PATCH // 2].min() == 200
+
+
+@pytest.mark.parametrize(("info", "margin"), [({}, 0.0), ({"margin": 0.15}, 0.15), ({"margin": 0}, 0.0)])
+def test_the_margin_comes_from_the_weights_metadata(info, margin):
+    assert classifier.weights_margin(info) == margin
+
+
+@pytest.mark.parametrize("bad", [-0.1, 2, "0.15", True, None])
+def test_an_invalid_margin_is_refused(bad):
+    with pytest.raises(ValueError):
+        classifier.weights_margin({"margin": bad})
+
+
+def test_the_classifier_warps_with_its_weights_margin(tmp_path, monkeypatch):
+    save_random_weights(tmp_path)
+    (tmp_path / BASE).with_suffix(".json").write_text(json.dumps({"margin": 0.2}), encoding="utf-8")
+    seen = []
+    real = classifier.warp_slot
+    monkeypatch.setattr(classifier, "warp_slot", lambda frame, points, margin=0.0: seen.append(margin) or real(frame, points, margin))
+    assert classifier.SlotClassifier(tmp_path).predict(blank_frame(), TWO_SLOTS) is not None
+    assert seen == [0.2, 0.2]
+    (tmp_path / BASE).with_suffix(".json").write_text(json.dumps({"margin": -1}), encoding="utf-8")
+    broken = classifier.SlotClassifier(tmp_path)
+    assert broken.predict(blank_frame(), TWO_SLOTS) is None and "invalid margin" in broken.status()["message"]
+
+
 def test_missing_weights_mean_no_classifier(tmp_path):
     slot_classifier = classifier.SlotClassifier(tmp_path)
     assert slot_classifier.predict(blank_frame(), TWO_SLOTS) is None
@@ -161,7 +195,15 @@ def test_training_from_a_dataset_writes_weights_and_metadata(tmp_path, monkeypat
     info = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
     assert info["sources"] == ["lotA"] and info["frames"] + info["validation_frames"] == 8
     assert classifier.SlotClassifier(out.parent).weights_path() is None  # custom name: not picked up by the app
-    assert out.exists()
+    assert out.exists() and info["margin"] == 0.0
+
+
+def test_training_records_the_context_margin(tmp_path, monkeypatch):
+    make_dataset(tmp_path / "lotA")
+    out = tmp_path / "out" / "weights.pt"
+    monkeypatch.setattr(sys, "argv", ["train_classifier.py", "--from-scratch", "--dataset", str(tmp_path / "lotA"), "--epochs", "1", "--margin", "0.15", "--out", str(out)])
+    assert train_classifier.main() == 0
+    assert json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))["margin"] == 0.15
 
 
 def test_fine_tuning_uses_only_tune_sessions(app, tmp_path, monkeypatch):

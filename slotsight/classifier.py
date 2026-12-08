@@ -51,10 +51,17 @@ def canonical_quad(quad: np.ndarray) -> np.ndarray:
     return np.roll(ordered, -start, axis=0).astype(np.float32)
 
 
-def warp_slot(frame: np.ndarray, points: list[list[float]]) -> np.ndarray:
-    """The slot's image, straightened to an upright PATCH x PATCH colour patch."""
+def warp_slot(frame: np.ndarray, points: list[list[float]], margin: float = 0.0) -> np.ndarray:
+    """The slot's image, straightened to an upright PATCH x PATCH colour patch.
+
+    `margin` widens the slot about its centre by that share on every side, so the patch
+    also shows the bay's surroundings (0.15: 15 %). It belongs to the weights: they are
+    trained and used with the same margin (weights_margin)."""
     height, width = frame.shape[:2]
     quad = canonical_quad(np.array(points, dtype=np.float32) * np.float32([width / 100, height / 100]))
+    if margin:
+        centre = quad.mean(axis=0)
+        quad = (centre + (quad - centre) * (1 + margin)).astype(np.float32)
     target = np.float32([[0, 0], [PATCH - 1, 0], [PATCH - 1, PATCH - 1], [0, PATCH - 1]])
     # A bay drawn to the frame edge (x or y = 100) samples just past the last pixel;
     # repeating the edge keeps a black strip out of the patch (+0.9 points R-01 on the
@@ -89,6 +96,15 @@ def weights_info(path: Path) -> dict[str, Any]:
         return {}
 
 
+def weights_margin(info: dict[str, Any]) -> float:
+    """The context margin weights were trained with ("margin" in their metadata; 0 for
+    weights saved before it existed, such as the PKLot base). Raises ValueError if invalid."""
+    margin = info.get("margin", 0.0)
+    if isinstance(margin, bool) or not isinstance(margin, (int, float)) or not 0.0 <= margin <= 1.0:
+        raise ValueError(f"invalid margin {margin!r} in the weights metadata")
+    return float(margin)
+
+
 class SlotClassifier:
     """Loads the weights once and classifies every slot of a frame. Thread-safe."""
 
@@ -99,6 +115,7 @@ class SlotClassifier:
         self.pinned = weights
         self._lock = threading.Lock()
         self._net = None
+        self._margin = 0.0  # the loaded weights' context margin (weights_margin)
         self._loaded: tuple[Path, int] | None = None  # (path, mtime_ns) of the loaded weights
         self._error: str | None = None
         self._failed: dict[Path, tuple[int, str]] = {}  # weights that failed to load: (mtime_ns, error)
@@ -141,9 +158,10 @@ class SlotClassifier:
             try:
                 import torch
 
+                margin = weights_margin(weights_info(path))
                 net = build_network()
                 net.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
-                self._net, self._loaded, self._error = net.eval(), key, None
+                self._net, self._margin, self._loaded, self._error = net.eval(), margin, key, None
                 self._failed.pop(path, None)
                 log.info("Loaded slot classifier %s", path.name)
                 return self._net
@@ -164,7 +182,7 @@ class SlotClassifier:
             import torch
 
             try:
-                patches = np.stack([warp_slot(frame, slot["points"]) for slot in slots])
+                patches = np.stack([warp_slot(frame, slot["points"], self._margin) for slot in slots])
                 with torch.inference_mode():
                     probabilities = torch.softmax(net(patches_tensor(patches)), dim=1).numpy()
             except Exception as error:  # never crash a frame: fall back to the detector and say so
