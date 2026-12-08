@@ -20,8 +20,11 @@ How results are scored (decided 2026-11-17, see docs/PLAN.md):
 
 - R-01: per-slot accuracy over every labeled row. "unknown" counts as wrong;
   coverage (the share of rows not shown as unknown) is reported next to it.
-- R-02: in frames where every configured slot is labeled, the free count the
-  dashboard shows (unknowns are not free) must equal the true free count.
+- R-02: in frames where every counted slot is labeled, the free count the
+  dashboard shows (unknowns are not free) must be within 5% of the counted slots,
+  rounded up, of the true free count (decided 2026-12-08: +-1 slot for up to 20).
+  Slots marked partly hidden are left out of both counts: they are never shown
+  free, by the operator's choice. The exact-match rate is reported next to it.
 - R-05: R-01 accuracy per condition; evening and rain must each reach 90% of daytime.
 - R-07: no occluded case may be shown as a wrong confident status. Each must be
   correct or "unknown". Wrong "vacant" readings are reported separately.
@@ -76,6 +79,7 @@ TRUE_STATUSES = labeling.TRUE_STATUSES
 BASELINE_CONDITION = "daytime"
 COMPARED_CONDITIONS = ("evening", "rain")
 ACCURACY_TARGET = 0.90  # R-01, R-02
+COUNT_TOLERANCE_PERCENT = 5  # R-02: of the counted slots, rounded up
 CONDITION_RATIO_TARGET = 0.90  # R-05
 SMALL_SAMPLE = 30  # below this many rows, flag the result as a small sample
 
@@ -329,11 +333,22 @@ def verdict(passed: bool | None) -> str:
     return "NO DATA" if passed is None else ("PASS" if passed else "FAIL")
 
 
-def score(outcomes: list[Outcome], slot_ids: list[str], layouts: dict[str, set[str]] | None = None) -> dict[str, Any]:
+def count_tolerance(counted_slots: int) -> int:
+    """R-02's allowed free-count error: COUNT_TOLERANCE_PERCENT of the counted slots, rounded up."""
+    return -(-counted_slots * COUNT_TOLERANCE_PERCENT // 100)
+
+
+def score(
+    outcomes: list[Outcome],
+    slot_ids: list[str],
+    layouts: dict[str, set[str]] | None = None,
+    partly_hidden: set[str] | frozenset[str] = frozenset(),
+) -> dict[str, Any]:
     """Compute every metric from the paired outcomes. Pure, so it can be checked without a model.
 
     `layouts` (several --dataset folders): each folder name's own slot ids, so a frame
-    counts as fully labeled when every slot of its own layout is labeled."""
+    counts as fully labeled when every slot of its own layout is labeled.
+    `partly_hidden`: slot ids marked partly hidden, left out of the R-02 counts."""
     overall = accuracy_block(outcomes)
     confusion = Counter((outcome.label.true_status, outcome.shown) for outcome in outcomes)
 
@@ -343,26 +358,31 @@ def score(outcomes: list[Outcome], slot_ids: list[str], layouts: dict[str, set[s
         if rows:
             per_slot[slot_id] = {**accuracy_block(rows), "unknown": sum(row.shown == "unknown" for row in rows)}
 
-    # R-02: only frames where every configured slot has a label.
+    # R-02: only frames where every counted slot (not partly hidden) has a label.
     frames: dict[str, list[Outcome]] = defaultdict(list)
     for outcome in outcomes:
         frames[outcome.label.frame].append(outcome)
     all_slots = set(slot_ids)
 
-    def expected(frame: str) -> set[str]:
-        return layouts[frame.split("/", 1)[0]] if layouts else all_slots
+    def counted(frame: str) -> set[str]:
+        return (layouts[frame.split("/", 1)[0]] if layouts else all_slots) - set(partly_hidden)
 
-    complete = {name: rows for name, rows in frames.items() if {row.label.slot_id for row in rows} == expected(name)}
-    count_errors = []
-    for rows in complete.values():
-        shown_free = sum(row.shown == "vacant" for row in rows)
-        true_free = sum(row.label.true_status == "vacant" for row in rows)
-        count_errors.append(shown_free - true_free)
+    complete = {name: rows for name, rows in frames.items() if counted(name) and counted(name) <= {row.label.slot_id for row in rows}}
+    count_errors, within = [], []
+    for name, rows in complete.items():
+        rows = [row for row in rows if row.label.slot_id in counted(name)]
+        error = sum(row.shown == "vacant" for row in rows) - sum(row.label.true_status == "vacant" for row in rows)
+        count_errors.append(error)
+        within.append(abs(error) <= count_tolerance(len(counted(name))))
+    tolerances = sorted({count_tolerance(len(counted(name))) for name in complete})
     free_count = {
         "frames": len(complete),
         "skipped_frames": len(frames) - len(complete),
-        "matches": sum(error == 0 for error in count_errors),
-        "match_rate": ratio(sum(error == 0 for error in count_errors), len(count_errors)),
+        "matches": sum(within),
+        "match_rate": ratio(sum(within), len(within)),
+        "tolerances": tolerances,
+        "exact_matches": sum(error == 0 for error in count_errors),
+        "exact_match_rate": ratio(sum(error == 0 for error in count_errors), len(count_errors)),
         "mean_abs_error": (sum(abs(error) for error in count_errors) / len(count_errors)) if count_errors else None,
         "over_reported": sum(error > 0 for error in count_errors),  # showed more free slots than exist
     }
@@ -468,6 +488,7 @@ def render_report(results: dict[str, Any], context: dict[str, Any]) -> str:
     # Built outside the f-strings below: reusing a quote inside an f-string needs Python 3.12+.
     note = f" - {context['note']}" if context["note"] else ""
     mean_error = "--" if free["mean_abs_error"] is None else f"{free['mean_abs_error']:.2f}"
+    tolerance = "+-" + "/".join(str(n) for n in free.get("tolerances", [])) + " slots" if free.get("tolerances") else f"{COUNT_TOLERANCE_PERCENT}%"
     lines = [
         "",
         f"### Accuracy run: {datetime.now().strftime('%Y-%m-%d %H:%M')}",
@@ -480,7 +501,7 @@ def render_report(results: dict[str, Any], context: dict[str, Any]) -> str:
         "| Requirement | Measure | Result | Target | Verdict |",
         "| --- | --- | --- | --- | --- |",
         f"| R-01 | Per-slot accuracy | {pct(overall['accuracy'])} ({overall['correct']}/{overall['n']}) | >= 90% | **{results['r01']}**{sample_note(overall['n'])} |",
-        f"| R-02 | Free-count match rate | {pct(free['match_rate'])} ({free['matches']}/{free['frames']} frames) | >= 90% | **{results['r02']}** |",
+        f"| R-02 | Free count within {tolerance} of the truth | {pct(free['match_rate'])} ({free['matches']}/{free['frames']} frames) | >= 90% | **{results['r02']}** |",
     ]
     for condition, result in results["condition_ratios"].items():
         lines.append(f"| R-05 | {condition.capitalize()} / {BASELINE_CONDITION} accuracy | {pct(result['ratio'])} | >= 90% | {result['verdict']} |")
@@ -490,8 +511,10 @@ def render_report(results: dict[str, Any], context: dict[str, Any]) -> str:
         "",
         f"- Coverage (slots not shown as unknown): {pct(overall['coverage'])}; accuracy on those: {pct(overall['committed_accuracy'])}",
         f"- Occupied slots shown as free (the costly error): {overall['false_free']}",
-        f"- Free count: mean absolute error {mean_error} slots; "
-        f"over-reported in {free['over_reported']} frames; {free['skipped_frames']} frames skipped (not every slot labeled)",
+        f"- Free count: exact in {pct(free['exact_match_rate'])} of frames ({free['exact_matches']}/{free['frames']}); "
+        f"tolerance {COUNT_TOLERANCE_PERCENT}% of the counted slots, rounded up; partly hidden slots not counted; "
+        f"mean absolute error {mean_error} slots; "
+        f"over-reported in {free['over_reported']} frames; {free['skipped_frames']} frames skipped (not every counted slot labeled)",
         f"- Occluded slots: {occluded['correct']} correct, {occluded['unknown']} unknown, {occluded['wrong']} wrong "
         f"({occluded['false_free']} shown free while occupied, {occluded['wrong_taken']} shown taken while free)",
         f"- \"Doesn't look empty\" check (threshold {context.get('empty_check', 0):g}): changed {results['empty_check']['flagged']} vacant readings to unknown, "
@@ -631,7 +654,7 @@ def main() -> int:
     layouts = None
     if args.dataset:
         layouts = {prefix: {slot_id for slot_id in slot_ids if slot_id.startswith(f"{prefix}/")} for *_, prefix in sources}
-    results = score(outcomes, slot_ids, layouts)
+    results = score(outcomes, slot_ids, layouts, set(partly_hidden))
     report = render_report(
         results,
         {

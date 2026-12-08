@@ -25,7 +25,9 @@ def detector_result(status, confidence=0.9, slot_id="L"):
         (0.95, ("vacant", 1.0), "occupied", None),  # the classifier sees a car the detector missed
         (0.05, ("vacant", 1.0), "vacant", None),  # both agree it's free
         (0.05, ("occupied", 0.9), "unknown", "detector sees a vehicle"),  # disagree: never free
-        (0.05, ("vacant", 0.5), "unknown", "detector sees a vehicle"),  # detector unsure: never free
+        (0.1, ("vacant", 0.5), "unknown", "detector sees a vehicle"),  # detector unsure: free only if the classifier is very sure
+        (0.02, ("vacant", 0.5), "vacant", None),  # a very sure classifier outvotes an unsure detector...
+        (0.02, ("occupied", 0.6), "unknown", "detector sees a vehicle"),  # ...never one that sees a vehicle
         (0.55, ("vacant", 1.0), "unknown", "classifier unsure"),  # below the review threshold
     ],
 )
@@ -33,6 +35,27 @@ def test_classifier_decides_and_the_detector_votes_for_vacant(p_occupied, detect
     result = classifier.combine([detector_result(*detector)], [(1 - p_occupied, p_occupied)], 0.7)[0]
     assert result["status"] == expected and result.get("reason") == reason
     assert result["method"] == "classifier"
+
+
+def test_an_overruled_detector_does_not_lift_the_confidence_above_the_classifier():
+    result = classifier.combine([detector_result("vacant", 0.5)], [(0.98, 0.02)], 0.7)[0]
+    assert result["status"] == "vacant" and result["confidence"] == 0.98
+    # A review threshold above the override level still applies.
+    assert classifier.combine([detector_result("vacant", 0.5)], [(0.98, 0.02)], 0.99)[0]["status"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("p_occupied", "expected", "reason"),
+    [
+        (0.99, "occupied", None),
+        (0.9, "unknown", classifier.PARTLY_HIDDEN_UNSURE_REASON),  # sure enough elsewhere, not behind a tree
+        (0.02, "unknown", classifier.PARTLY_HIDDEN_REASON),  # never free
+    ],
+)
+def test_a_partly_hidden_slot_shows_taken_only_when_the_classifier_is_very_sure(p_occupied, expected, reason):
+    result = classifier.combine([detector_result("vacant", 1.0)], [(1 - p_occupied, p_occupied)], 0.7, {"L"})[0]
+    assert result["status"] == expected and result.get("reason") == reason
+    assert result["status"] != "unknown" or result["confidence"] < 0.7
 
 
 def test_without_a_classifier_the_detector_decides():

@@ -58,7 +58,7 @@ def warp_slot(frame: np.ndarray, points: list[list[float]]) -> np.ndarray:
     target = np.float32([[0, 0], [PATCH - 1, 0], [PATCH - 1, PATCH - 1], [0, PATCH - 1]])
     # A bay drawn to the frame edge (x or y = 100) samples just past the last pixel;
     # repeating the edge keeps a black strip out of the patch (+0.9 points R-01 on the
-    # CNR-EXT reference lot with unchanged weights, 2026-12-09).
+    # CNR-EXT reference lot with unchanged weights, 2026-12-08).
     return cv2.warpPerspective(frame, cv2.getPerspectiveTransform(quad, target), (PATCH, PATCH), borderMode=cv2.BORDER_REPLICATE)
 
 
@@ -179,6 +179,15 @@ class SlotClassifier:
 # it) is never shown as free: a car behind the obstruction can fool both models at once
 # (R-07, decided 2026-12-08). It can still show occupied, or unknown.
 PARTLY_HIDDEN_REASON = "partly hidden: never shown as free"
+# ...and is shown taken only when the classifier is at least this sure; otherwise
+# unknown (R-07, decided 2026-12-08: 24 -> 2 occluded readings shown wrong on the
+# public reference lot, for 1.7 points of R-01).
+PARTLY_HIDDEN_OCCUPIED_MIN = 0.95
+PARTLY_HIDDEN_UNSURE_REASON = "partly hidden: not sure it is taken"
+# A classifier at least this sure of "vacant" outvotes a detector that is merely
+# unsure about the slot (decided 2026-12-08), never one that sees a vehicle on it
+# (+1.1 points R-01 on the night reference, no occupied slot shown free on either).
+CLASSIFIER_OVERRULES_UNSURE_DETECTOR = 0.95
 
 
 def hold_partly_hidden(entry: dict[str, Any], review_threshold: float) -> dict[str, Any]:
@@ -203,9 +212,12 @@ def combine(
     - classifier unsure (top probability below review_threshold) -> unknown
     - classifier says occupied                                   -> occupied
     - classifier says vacant, detector confidently vacant too    -> vacant
-    - classifier says vacant, detector disagrees or is unsure    -> unknown
+    - classifier very sure of vacant (CLASSIFIER_OVERRULES_UNSURE_DETECTOR),
+      detector leans vacant but below the threshold             -> vacant
+    - classifier says vacant, detector sees a vehicle or is unsure -> unknown
     Without probabilities (no classifier), the detector's own results are used.
-    Slots in `partly_hidden` are never shown vacant (hold_partly_hidden), on either path.
+    Slots in `partly_hidden` are never shown vacant (hold_partly_hidden), on either path,
+    and with the classifier they show occupied only from PARTLY_HIDDEN_OCCUPIED_MIN.
     """
     if probabilities is None:
         results = [{**result, "status": result["status"] if result["confidence"] >= review_threshold else "unknown", "method": "detector"} for result in detector_results]
@@ -223,6 +235,9 @@ def combine(
             status, reason, confidence = "occupied", None, p_occupied
         elif detector_vacant_confidence >= review_threshold:
             status, reason, confidence = "vacant", None, min(p_vacant, detector_vacant_confidence)
+        elif result["status"] == "vacant" and p_vacant >= max(CLASSIFIER_OVERRULES_UNSURE_DETECTOR, review_threshold):
+            # The detector leans vacant too, only below the threshold.
+            status, reason, confidence = "vacant", None, p_vacant
         else:
             status, reason, confidence = "unknown", "detector sees a vehicle", min(p_vacant, detector_vacant_confidence)
         entry = {
@@ -237,5 +252,7 @@ def combine(
             entry["reason"] = reason
         if result["id"] in partly_hidden:
             entry = hold_partly_hidden(entry, review_threshold)
+            if entry["status"] == "occupied" and p_occupied < PARTLY_HIDDEN_OCCUPIED_MIN:
+                entry.update(status="unknown", reason=PARTLY_HIDDEN_UNSURE_REASON, confidence=min(entry["confidence"], max(0.0, round(review_threshold - 0.01, 2))))
         combined.append(entry)
     return combined

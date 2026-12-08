@@ -143,7 +143,7 @@ def test_broken_fine_tuned_weights_fall_back_to_base(tmp_path):
 
 @pytest.mark.parametrize(
     ("p_occupied", "detector", "status"),
-    [(0.01, {"status": "occupied", "confidence": 0.9}, "unknown"), (0.01, {"status": "vacant", "confidence": 0.5}, "unknown"), (0.6, {"status": "vacant", "confidence": 1.0}, "unknown")],
+    [(0.01, {"status": "occupied", "confidence": 0.9}, "unknown"), (0.1, {"status": "vacant", "confidence": 0.5}, "unknown"), (0.6, {"status": "vacant", "confidence": 1.0}, "unknown")],
 )
 def test_unknown_always_has_confidence_below_the_threshold(p_occupied, detector, status):
     result = classifier.combine([{"id": "A", **detector}], [(1 - p_occupied, p_occupied)], 0.7)[0]

@@ -80,7 +80,30 @@ def test_unknown_counts_as_wrong_and_coverage_is_reported():
 
 def test_free_count_uses_only_fully_labeled_frames():
     free = evaluate.score(OUTCOMES, ["L", "R"])["free_count"]
-    assert (free["frames"], free["skipped_frames"], free["matches"], free["over_reported"]) == (3, 1, 1, 1)
+    assert (free["frames"], free["skipped_frames"], free["exact_matches"], free["matches"], free["over_reported"]) == (3, 1, 1, 3, 1)  # 2 slots: +-1
+
+
+def test_free_count_allows_five_percent_of_the_counted_slots_rounded_up():
+    assert [evaluate.count_tolerance(n) for n in (1, 18, 20, 21, 40, 60)] == [1, 1, 1, 2, 2, 3]
+    ids = [f"S{i}" for i in range(21)]
+
+    def frame(name, shown_free, true_free):
+        return [O(L(name, slot_id, "vacant" if i < true_free else "occupied", "daytime", False), "vacant" if i < shown_free else "occupied", "occupied", 0.9) for i, slot_id in enumerate(ids)]
+
+    free = evaluate.score(frame("a", 5, 8) + frame("b", 5, 3) + frame("c", 5, 5), ids)["free_count"]
+    assert (free["matches"], free["exact_matches"], free["tolerances"]) == (2, 1, [2])  # 21 slots: +-2
+
+
+def test_partly_hidden_slots_are_left_out_of_the_free_count():
+    rows = [
+        O(L("f", "L", "vacant", "daytime", False), "vacant", "vacant", 0.9),
+        O(L("f", "R", "vacant", "daytime", False), "unknown", "vacant", 0.5, held=True),  # behind a tree, never free
+    ]
+    assert evaluate.score(rows, ["L", "R"])["free_count"]["exact_matches"] == 0
+    free = evaluate.score(rows, ["L", "R"], partly_hidden={"R"})["free_count"]
+    assert (free["frames"], free["exact_matches"]) == (1, 1)
+    # A frame needs every counted slot labeled, not the partly hidden one.
+    assert evaluate.score(rows[:1], ["L", "R"], partly_hidden={"R"})["free_count"]["frames"] == 1
 
 
 def test_condition_ratios_and_r05_verdicts():

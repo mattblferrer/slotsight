@@ -152,7 +152,7 @@ def test_several_datasets_are_scored_together_with_their_own_layouts(app, fake_d
     assert {row["frame"] for row in rows} == {"one/a.png", "two/a.png"}
     report = capsys.readouterr().out
     assert "3 configured slots" in report
-    assert "R-02 | Free-count match rate | 100.0% (2/2 frames)" in report  # each frame complete for its own layout
+    assert "R-02 | Free count within +-1 slots of the truth | 100.0% (2/2 frames)" in report  # each frame complete for its own layout
 
     monkeypatch.setattr(sys, "argv", ["evaluate.py", "--dataset", str(one), "--slots", str(one / "slots.json")])
     assert evaluate.main() == 1

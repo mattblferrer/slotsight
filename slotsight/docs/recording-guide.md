@@ -85,7 +85,7 @@ Label what a driver arriving at that moment would find. Use these rules every ti
 - **Occupied:** a parked vehicle (car, motorcycle, tricycle, van, truck) makes the slot unusable. A car parked across two slots makes **both** occupied.
 - **Vacant:** a driver could park there. A car driving past, or someone walking through, leaves the slot vacant.
 - **Partly hidden:** mark it when roughly a quarter or more of the slot is covered by something in front of it (another vehicle, a pillar, a tree), whatever the slot's status.
-- **Can't tell** (too dark, glare, fully blocked): leave the slot unset rather than guess. That frame then doesn't count for R-02, which needs every slot labeled.
+- **Can't tell** (too dark, glare, fully blocked): leave the slot unset rather than guess. That frame then doesn't count for R-02, which needs every counted slot labeled (slots marked partly hidden in the layout aren't counted).
 - **Condition:**
   - daytime: natural daylight
   - evening: dusk or dark, with artificial light
