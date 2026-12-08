@@ -198,9 +198,10 @@ class SlotClassifier:
 # (R-07, decided 2026-12-08). It can still show occupied, or unknown.
 PARTLY_HIDDEN_REASON = "partly hidden: never shown as free"
 # ...and is shown taken only when the classifier is at least this sure; otherwise
-# unknown (R-07, decided 2026-12-08: 24 -> 2 occluded readings shown wrong on the
-# public reference lot, for 1.7 points of R-01).
-PARTLY_HIDDEN_OCCUPIED_MIN = 0.95
+# unknown (R-07, decided 2026-12-08: 0.95 cut occluded readings shown wrong on the
+# public reference lot from 24 to 2; lowered to 0.90 the same day by cross-validation
+# on its tune days, which gave no extra errors there and +0.8 points R-01).
+PARTLY_HIDDEN_OCCUPIED_MIN = 0.90
 PARTLY_HIDDEN_UNSURE_REASON = "partly hidden: not sure it is taken"
 # A classifier at least this sure of "vacant" outvotes a detector that is merely
 # unsure about the slot (decided 2026-12-08), never one that sees a vehicle on it

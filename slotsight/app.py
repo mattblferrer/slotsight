@@ -37,7 +37,7 @@ REFERENCE_PATH = CONFIG_DIR / "reference_frame.jpg"  # camera-shift reference (g
 LABELS_PATH = BASE_DIR / "eval" / "labels.csv"  # hand labels for the evaluation set (tracked)
 EVAL_FRAMES_DIR = DATA_DIR / "eval_frames"  # frames to label, from eval/extract_frames.py (gitignored)
 DEFAULT_LOT_NAME = "Lot 01"
-DEFAULT_REVIEW_THRESHOLD = 0.7
+DEFAULT_REVIEW_THRESHOLD = 0.6  # decided 2026-12-08: chosen by cross-validation on the reference lot's tune days
 DEFAULT_OVERLAP_THRESHOLD = 0.4
 DEFAULT_MODEL = detectors.DEFAULT_MODEL_ID  # downloaded automatically on first run
 # Seconds between sampled frames (video time for files, wall-clock time for live sources).

@@ -2,7 +2,7 @@ const state = {
   slots: [],
   slotConfig: [],
   lotName: "Lot 01",
-  reviewThreshold: 0.7,
+  reviewThreshold: 0.6,
   timer: null,
   editing: false,
   hoverId: null, // slot under the pointer, so the tooltip follows each refresh

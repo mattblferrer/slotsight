@@ -48,7 +48,7 @@ def test_an_overruled_detector_does_not_lift_the_confidence_above_the_classifier
     ("p_occupied", "expected", "reason"),
     [
         (0.99, "occupied", None),
-        (0.9, "unknown", classifier.PARTLY_HIDDEN_UNSURE_REASON),  # sure enough elsewhere, not behind a tree
+        (0.85, "unknown", classifier.PARTLY_HIDDEN_UNSURE_REASON),  # sure enough elsewhere, not behind a tree
         (0.02, "unknown", classifier.PARTLY_HIDDEN_REASON),  # never free
     ],
 )
