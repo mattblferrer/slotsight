@@ -1051,6 +1051,57 @@ The two runs above are the verdicts. Sparse public references are scored with th
 
 Turning the check off costs safety on CNR-EXT: 2 occupied slots it had caught are now shown free (1 → 3). On NDISPark it caught none.
 
+### Overnight experiments: more training data, rules and new test sets (2026-12-08/09)
+
+Exploratory runs, not verdicts: the weights and rules below are candidates until adopted (see `PLAN.md`, 1C). They used a local harness outside the repository that scores with the repository's own `classifier.combine()` and `evaluate.score()`; before any change it reproduced both verdict runs exactly (85.4 % / 38.1 % / 22 and 90.8 % / 59.4 %). Detection model, overlap 0.4, review 0.7 and the "doesn't look empty" check off, as in the verdicts. Each configuration was trained once (one seed); two seeds of similar setups differed by about 1 point on CNR-EXT, so smaller differences are noise.
+
+**Patch border (code fix, in the working tree).** Bays drawn to the frame edge (x or y = 100; camera 3's bottom row) made `warp_slot` sample one pixel past the image, and the default black border put a dark strip into the patch. Repeating the edge pixels instead: CNR-EXT 85.4 → 86.3 %, R-02 38.1 → 40.2 % with the verdict weights unchanged; NDISPark unchanged. All runs below use it.
+
+**More training data (tune data only).** The verdict weights fine-tune the PKLot base on camera 3's 6 tune days (2,415 patches). The candidates train a fresh network (same 61k-parameter architecture, 48 px) on PKLot (the 603-frame subset), **all 9 CNR-EXT cameras on camera 3's 6 tune days only** (the other 8 cameras converted with `convert_cnrext.py --tune-day ...`, about 38k patches) and NDISPark's tune sessions, then fine-tune on each reference's own tune data. No test day of either reference is trained on.
+
+| Weights | CNR-EXT R-01 | R-02 | Occupied shown free | R-07 wrong | Twilight / rain | NDISPark R-01 | R-02 | Night |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Verdict weights (with the border fix) | 86.3 % | 40.2 % | 3 | 22 | 95.6 / 103.6 % | 90.8 % | 59.4 % | 102.0 % |
+| A: same recipe, retrained | 86.2 % | 39.3 % | 3 | 24 | 95.6 / 104.8 % | 91.6 % | 54.7 % | 103.3 % |
+| B: base + camera 3 and the 8 other cameras' tune days | 87.7 % | 40.5 % | 0 | 21 | 93.1 / 101.0 % | 88.9 % (no NDISPark fine-tune) | 37.5 % | 95.9 % |
+| **C: all tune data from scratch, then fine-tuned** | **90.0 %** | 41.1 % | **0** | 24 | 95.9 / 103.1 % | **91.7 %** | 50.0 % | 98.4 % |
+| G: C plus ACPDS train/valid | 89.0 % | 41.4 % | 0 | 29 | 97.8 / 102.4 % | 92.6 % | 50.0 % | 98.1 % |
+
+C is the first configuration to reach R-01's 90 % on CNR-EXT camera 3, with no occupied bay shown free; coverage 91.3 %, 98.6 % right when it decides. It sits on the target, inside the seed noise.
+
+**New test sets.**
+
+- *The 8 other CNR-EXT cameras on camera 3's test days* (2,699 frames, 100,738 readings, the dataset's square boxes, no per-camera fine-tune): C 93.4 % (cameras 83.7-96.6 %), G 93.3 %, the shipped PKLot base 75.2 %, the detector alone 60.3 %. But C still shows 787 occupied readings as free (0.8 %), mostly on distant bays of cameras 1 and 9; the shipped base shows 7,002.
+- *ACPDS* ([martin-marek/parking-space-occupancy](https://github.com/martin-marek/parking-space-occupancy), MIT; 293 GoPro images from about 10 m, each its own viewpoint, bay quadrilaterals with occupancy; archive SHA-256 `0feab04781949d2d10ec3466d3fb69788fa25485a456c37d804365a6626d3c12`, kept locally). Its test split (27 images, 1,490 bays) is unseen viewpoints with no fine-tune: shipped base 79.3 %, camera 3 verdict weights 76.9 %, C 79.0 %, G (trained on ACPDS train/valid) 79.9 % with 95.7 % right when it decides but 83.6 % coverage; the detector alone 60.9 %. With 55 tightly packed bays per image, the detector's vote and low confidence turn many bays unknown. Every model shows 14-19 occupied bays free here.
+
+**R-02 on CNR-EXT camera 3 has a ceiling of 49.4 % under the current rules.** 170 of the 336 test frames have a free bay behind one of the three trees, and the partly hidden rule never shows those as free, so those frames can never match exactly, whatever the classifier does. R-02 under other readings (C weights; NDISPark: the 64 fully labeled frames):
+
+| R-02 reading | CNR-EXT | NDISPark |
+| --- | --- | --- |
+| Exact free count (current) | 41.1 % | 50.0 % |
+| Exact, partly hidden bays left out of the count | 76.5 % | 50.0 % (none marked) |
+| True count within the shown range (free to free + not sure) | 86.3 % | 81.2 % |
+| Within 1 of the true count | 56.0 % | 71.9 % |
+
+Exact matching of 13-21 bays on single frames needs per-bay error well under 1 %; at 98.6 % right when deciding and 91 % coverage, no single-frame variant here gets near 90 %.
+
+**Decision-rule variants** (on C's output; chosen while looking at the test days, so exploratory only):
+
+| Variant | CNR-EXT R-01 | R-07 wrong | NDISPark R-01 | R-02 | Occupied shown free |
+| --- | --- | --- | --- | --- | --- |
+| Current rule | 90.0 % | 24 | 91.7 % | 50.0 % | 0 / 4 |
+| Review threshold 0.6 | 91.2 % | 33 | 93.5 % | 57.8 % | 0 / 4 |
+| Review threshold 0.5 | 91.9 % | 41 | 94.9 % | 62.5 % | 3 / 4 |
+| Partly hidden bay shows "taken" only at P(occupied) ≥ 0.95 | 88.2 % | **2** | 91.7 % | 50.0 % | 0 / 4 |
+| Same at ≥ 0.98 | 87.2 % | 1 | 91.7 % | 50.0 % | 0 / 4 |
+| Classifier P(vacant) ≥ 0.95 outvotes a detector that only doubts (partial overlap, no car on the bay) | 90.1 % | 24 | 92.8 % | 57.8 % | 0 / 4 |
+
+- R-07's 22-24 remaining errors (free bays behind trees shown taken) almost vanish when a partly hidden bay needs P(occupied) ≥ 0.95 to show taken, for about 2 points of R-01 on CNR-EXT; on CNR-EXT the two can't both reach their target with one model yet.
+- Letting a very confident classifier outvote a detector that only doubts (never one that sees a car on the bay) helped NDISPark's fisheye views (+1.1 R-01, +7.8 R-02) without one more occupied bay shown free on either reference.
+- Averaging C and G gave CNR-EXT 89.6 %, NDISPark 92.0 %: no gain from two models.
+
+**Not run** (the training batch was stopped by the system for low memory): a wider network, 64 px patches, a context margin around the bay, more seeds, and leave-one-tune-day-out cross-validation for choosing rules and thresholds without the test days.
+
 ## R-04: Update interval
 
 ### R-04 timing run: 2026-11-17 04:03

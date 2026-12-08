@@ -56,7 +56,10 @@ def warp_slot(frame: np.ndarray, points: list[list[float]]) -> np.ndarray:
     height, width = frame.shape[:2]
     quad = canonical_quad(np.array(points, dtype=np.float32) * np.float32([width / 100, height / 100]))
     target = np.float32([[0, 0], [PATCH - 1, 0], [PATCH - 1, PATCH - 1], [0, PATCH - 1]])
-    return cv2.warpPerspective(frame, cv2.getPerspectiveTransform(quad, target), (PATCH, PATCH))
+    # A bay drawn to the frame edge (x or y = 100) samples just past the last pixel;
+    # repeating the edge keeps a black strip out of the patch (+0.9 points R-01 on the
+    # CNR-EXT reference lot with unchanged weights, 2026-12-09).
+    return cv2.warpPerspective(frame, cv2.getPerspectiveTransform(quad, target), (PATCH, PATCH), borderMode=cv2.BORDER_REPLICATE)
 
 
 def build_network():

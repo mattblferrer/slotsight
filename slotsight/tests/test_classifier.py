@@ -51,6 +51,13 @@ def test_warp_straightens_a_slot_to_a_square_patch():
     assert triangle.shape == (classifier.PATCH, classifier.PATCH, 3)
 
 
+def test_a_slot_drawn_to_the_frame_edge_has_no_black_border():
+    frame = np.full((480, 640, 3), 200, np.uint8)  # an evenly lit frame
+    for points in ([[60, 70], [100, 70], [100, 100], [60, 100]], [[0, 0], [30, 0], [30, 20], [0, 20]]):
+        patch = classifier.warp_slot(frame, points)
+        assert patch.min() == 200, points
+
+
 def test_missing_weights_mean_no_classifier(tmp_path):
     slot_classifier = classifier.SlotClassifier(tmp_path)
     assert slot_classifier.predict(blank_frame(), TWO_SLOTS) is None
