@@ -1301,6 +1301,24 @@ The two runs above are the verdicts. Weights C (tune data only, fine-tuned per r
 | R-07 partly hidden readings wrong | 2 of 1,008, none shown free **FAIL** (was 22) | no labels |
 | Occupied shown as free | 0 of 7,056 (was 3) | 4 of 1,571 (was 6; none at night) |
 
+#### Follow-up experiments with the adopted rules (2026-12-08, exploratory)
+
+Same local harness (it reproduces the two verdicts above exactly); one training run each unless stated. The batch stopped for low memory after three runs; 64 px patches, a wider network and longer training were not run.
+
+| Weights | CNR-EXT R-01 | R-02 (±1) | R-07 wrong | NDISPark R-01 | R-02 |
+| --- | --- | --- | --- | --- | --- |
+| C (the verdict weights) | 88.3 % | 87.5 % | 2 | 92.8 % | 78.1 % |
+| C, seed 1 | 88.4 % | 87.2 % | 2 | 89.2 % | 67.2 % |
+| C, seed 2 | 88.3 % | 86.6 % | 1 | 95.1 % | 87.5 % |
+| F: C's recipe, patch includes 15 % of context around the bay | 89.2 % | **92.6 %** | 2 | 93.3 % | 76.6 % |
+| Average of C and its two seeds | 88.2 % | 86.0 % | 1 | 92.0 % | 71.9 % |
+| Average of C and F | 88.6 % | 89.0 % | 3 | 93.5 % | 78.1 % |
+| C with flipped test-time copies | 88.2 % | 87.8 % | 2 | 92.6 % | 76.6 % |
+
+- CNR-EXT is stable across seeds (±0.1 R-01); NDISPark is not (89.2-95.1 % R-01, 67-88 % R-02), so single NDISPark differences under about 3 points are noise.
+- Context around the bay (F) is the only change that moved CNR-EXT: R-02 above 90 % with the decided tolerance, R-01 +0.9, coverage 89.8 %, 99.3 % right when it decides. It would change the dashboard's patch extraction (`warp_slot`), so it needs more seeds and the user's decision first.
+- NDISPark's count misses are mostly cameras 69 and 73: dark cars in deep shade under trees missed by both models (the 4 occupied slots shown free, one daytime frame), and wet asphalt under street lamps at night read as taken. The tune sessions hold no night frames (every session with a night image is test).
+
 On CNR-EXT the 0.95 bar for partly hidden slots costs 1.7 points of R-01 (90.0 % without it); 345 of the 828 wrong readings are the three tree slots held as unknown while free, which the partly hidden rule accepts by design. Coverage is 89.2 %, 98.9 % right when it decides.
 
 ## R-04: Update interval
