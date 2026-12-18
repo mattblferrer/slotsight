@@ -1729,6 +1729,229 @@ The two runs above are the verdicts:
 
 **Other training variants** (one run each, the old 0.7 / 0.95 thresholds; CNR-EXT R-01 / R-02, NDISPark R-01 / R-02): 25 % margin 89.1 / 94.0, 92.8 / 79.7; wider network (32-64-128-128) 88.8 / 87.8, 90.3 / 73.4; 64 px patches 88.8 / 91.7, 91.3 / 70.3; twice the training (20 + 10 epochs, no margin) 90.2 / 92.9, **94.0 / 82.8**. Longer training is the most promising for NDISPark; it was not yet combined with the margin or repeated (stopped for memory, then skipped by the user's choice).
 
+### Accuracy run: 2026-12-18 04:24
+
+- Labels: labels.csv --exclude tune/* - Public reference lot VERDICT (decision 2026-12-18): context-margin weights trained twice as long (20 + 10 epochs); review threshold 0.6, partly hidden bar 0.90
+- 336 frames, 7056 labeled slot readings, 21 configured slots
+- Model: YOLO11 small + slot classifier (classifier-all-tune-m15-e20.pt); inference size 640; overlap threshold 0.4; review threshold 0.6
+- Scoring: unknown counts as wrong for R-01, R-02 and R-05; R-07 allows correct or unknown on occluded slots
+
+| Requirement | Measure | Result | Target | Verdict |
+| --- | --- | --- | --- | --- |
+| R-01 | Per-slot accuracy | 91.1% (6428/7056) | >= 90% | **PASS** |
+| R-02 | Free count within +-1 slots of the truth | 95.2% (320/336 frames) | >= 90% | **PASS** |
+| R-05 | Evening / daytime accuracy | 97.1% | >= 90% | PASS |
+| R-05 | Rain / daytime accuracy | 101.4% | >= 90% | PASS |
+| R-05 | Overall | | | **PASS** |
+| R-07 | Occluded slots shown wrong (not unknown) | 3 of 1008 | 0 | **FAIL** |
+
+- Coverage (slots not shown as unknown): 91.7%; accuracy on those: 99.4%
+- Occupied slots shown as free (the costly error): 0
+- Free count: exact in 88.1% of frames (296/336); tolerance 5% of the counted slots, rounded up; partly hidden slots not counted; mean absolute error 0.20 slots; over-reported in 0 frames; 0 frames skipped (not every counted slot labeled)
+- Occluded slots: 469 correct, 536 unknown, 3 wrong (0 shown free while occupied, 3 shown taken while free)
+- "Doesn't look empty" check (threshold 0): changed 0 vacant readings to unknown, 0 of them occupied (missed cars caught) and 0 truly vacant. Without it: accuracy 91.1%, occupied shown as free 0
+- Slots marked partly hidden in the layout (188, 191, 297), never shown free: 407 readings held as unknown, 32 of them truly occupied (false free prevented) and 375 truly vacant
+- Shown as unknown by the review threshold: 179; of those, the raw guess would have been wrong 65 times (36 false free)
+
+| Condition | Rows | Accuracy | Coverage | False free |
+| --- | --- | --- | --- | --- |
+| daytime | 4872 | 91.0% | 91.5% | 0 |
+| evening | 525 | 88.4% | 90.1% | 0 |
+| rain | 1659 | 92.3% | 92.6% | 0 |
+
+| True \ shown | occupied | vacant | unknown |
+| --- | --- | --- | --- |
+| occupied | 3963 | 0 | 150 |
+| vacant | 42 | 2465 | 436 |
+
+| Slot | Rows | Accuracy | Unknown | False free |
+| --- | --- | --- | --- | --- |
+| 604 | 336 | 99.7% | 1 | 0 |
+| 605 | 336 | 99.4% | 0 | 0 |
+| 606 | 336 | 94.6% | 17 | 0 |
+| 187 | 336 | 95.2% | 8 | 0 |
+| 188 | 336 | 52.1% | 161 | 0 |
+| 189 | 336 | 99.1% | 3 | 0 |
+| 190 | 336 | 96.4% | 5 | 0 |
+| 191 | 336 | 46.1% | 181 | 0 |
+| 192 | 336 | 99.1% | 3 | 0 |
+| 193 | 336 | 99.1% | 0 | 0 |
+| 221 | 336 | 100.0% | 0 | 0 |
+| 222 | 336 | 99.7% | 0 | 0 |
+| 223 | 336 | 96.4% | 3 | 0 |
+| 224 | 336 | 99.1% | 2 | 0 |
+| 225 | 336 | 99.1% | 2 | 0 |
+| 262 | 336 | 99.4% | 2 | 0 |
+| 263 | 336 | 99.7% | 1 | 0 |
+| 297 | 336 | 41.4% | 194 | 0 |
+| 298 | 336 | 99.4% | 0 | 0 |
+| 299 | 336 | 99.4% | 1 | 0 |
+| 300 | 336 | 98.5% | 2 | 0 |
+
+### Accuracy run: 2026-12-18 04:24
+
+- Labels: camera-60/labels.csv, camera-62/labels.csv, camera-64/labels.csv, camera-69/labels.csv, camera-73/labels.csv, camera-78/labels.csv, camera-83/labels.csv --exclude tune/* - Public night reference VERDICT (decision 2026-12-18): context-margin weights trained twice as long (20 + 10 epochs); review threshold 0.6, partly hidden bar 0.90
+- 113 frames, 1571 labeled slot readings, 92 configured slots
+- Model: YOLO11 small + slot classifier (classifier-all-tune-m15-e20.pt); inference size 640; overlap threshold 0.4; review threshold 0.6
+- Scoring: unknown counts as wrong for R-01, R-02 and R-05; R-07 allows correct or unknown on occluded slots
+
+| Requirement | Measure | Result | Target | Verdict |
+| --- | --- | --- | --- | --- |
+| R-01 | Per-slot accuracy | 94.8% (1490/1571) | >= 90% | **PASS** |
+| R-02 | Free count within +-1/2 slots of the truth | 89.1% (57/64 frames) | >= 90% | **FAIL** |
+| R-05 | Evening / daytime accuracy | 100.0% | >= 90% | PASS |
+| R-05 | Rain / daytime accuracy | -- | >= 90% | NO DATA |
+| R-05 | Overall | | | **INCOMPLETE** |
+| R-07 | Occluded slots shown wrong (not unknown) | 1 of 26 | 0 | **FAIL** (small sample: 26 rows) |
+
+- Coverage (slots not shown as unknown): 97.1%; accuracy on those: 97.7%
+- Occupied slots shown as free (the costly error): 3
+- Free count: exact in 71.9% of frames (46/64); tolerance 5% of the counted slots, rounded up; partly hidden slots not counted; mean absolute error 0.53 slots; over-reported in 1 frames; 49 frames skipped (not every counted slot labeled)
+- Occluded slots: 8 correct, 17 unknown, 1 wrong (0 shown free while occupied, 1 shown taken while free)
+- "Doesn't look empty" check (threshold 0): changed 0 vacant readings to unknown, 0 of them occupied (missed cars caught) and 0 truly vacant. Without it: accuracy 94.8%, occupied shown as free 3
+- Slots marked partly hidden in the layout (camera-69/69-06, camera-69/69-12), never shown free: 16 readings held as unknown, 0 of them truly occupied (false free prevented) and 16 truly vacant
+- Shown as unknown by the review threshold: 30; of those, the raw guess would have been wrong 10 times (0 false free)
+
+| Condition | Rows | Accuracy | Coverage | False free |
+| --- | --- | --- | --- | --- |
+| daytime | 989 | 94.8% | 97.3% | 3 |
+| evening | 582 | 94.8% | 96.7% | 0 |
+
+| True \ shown | occupied | vacant | unknown |
+| --- | --- | --- | --- |
+| occupied | 760 | 3 | 2 |
+| vacant | 32 | 730 | 44 |
+
+| Slot | Rows | Accuracy | Unknown | False free |
+| --- | --- | --- | --- | --- |
+| camera-60/60-01 | 23 | 100.0% | 0 | 0 |
+| camera-60/60-02 | 27 | 100.0% | 0 | 0 |
+| camera-60/60-03 | 25 | 100.0% | 0 | 0 |
+| camera-60/60-04 | 25 | 100.0% | 0 | 0 |
+| camera-60/60-05 | 27 | 88.9% | 3 | 0 |
+| camera-60/60-06 | 27 | 100.0% | 0 | 0 |
+| camera-60/60-07 | 21 | 100.0% | 0 | 0 |
+| camera-60/60-08 | 24 | 100.0% | 0 | 0 |
+| camera-60/60-09 | 26 | 100.0% | 0 | 0 |
+| camera-60/60-10 | 27 | 100.0% | 0 | 0 |
+| camera-60/60-11 | 21 | 100.0% | 0 | 0 |
+| camera-60/60-12 | 27 | 100.0% | 0 | 0 |
+| camera-60/60-13 | 26 | 100.0% | 0 | 0 |
+| camera-60/60-14 | 27 | 100.0% | 0 | 0 |
+| camera-60/60-15 | 27 | 100.0% | 0 | 0 |
+| camera-60/60-16 | 27 | 100.0% | 0 | 0 |
+| camera-60/60-17 | 26 | 88.5% | 2 | 0 |
+| camera-62/62-01 | 12 | 91.7% | 0 | 0 |
+| camera-62/62-02 | 12 | 100.0% | 0 | 0 |
+| camera-62/62-03 | 13 | 92.3% | 0 | 0 |
+| camera-62/62-04 | 13 | 92.3% | 1 | 0 |
+| camera-62/62-05 | 13 | 100.0% | 0 | 0 |
+| camera-62/62-06 | 13 | 100.0% | 0 | 0 |
+| camera-62/62-07 | 13 | 100.0% | 0 | 0 |
+| camera-62/62-08 | 13 | 100.0% | 0 | 0 |
+| camera-62/62-09 | 12 | 100.0% | 0 | 0 |
+| camera-62/62-10 | 5 | 100.0% | 0 | 0 |
+| camera-62/62-11 | 13 | 100.0% | 0 | 0 |
+| camera-62/62-12 | 12 | 100.0% | 0 | 0 |
+| camera-62/62-13 | 13 | 100.0% | 0 | 0 |
+| camera-62/62-14 | 10 | 100.0% | 0 | 0 |
+| camera-62/62-15 | 6 | 83.3% | 1 | 0 |
+| camera-62/62-16 | 12 | 83.3% | 2 | 0 |
+| camera-62/62-17 | 13 | 100.0% | 0 | 0 |
+| camera-62/62-18 | 13 | 100.0% | 0 | 0 |
+| camera-62/62-19 | 13 | 100.0% | 0 | 0 |
+| camera-62/62-20 | 13 | 100.0% | 0 | 0 |
+| camera-62/62-21 | 13 | 100.0% | 0 | 0 |
+| camera-64/64-01 | 23 | 100.0% | 0 | 0 |
+| camera-64/64-02 | 24 | 100.0% | 0 | 0 |
+| camera-64/64-03 | 22 | 100.0% | 0 | 0 |
+| camera-64/64-04 | 24 | 100.0% | 0 | 0 |
+| camera-64/64-05 | 24 | 100.0% | 0 | 0 |
+| camera-64/64-06 | 25 | 100.0% | 0 | 0 |
+| camera-64/64-07 | 22 | 95.5% | 0 | 0 |
+| camera-64/64-08 | 26 | 100.0% | 0 | 0 |
+| camera-64/64-09 | 23 | 87.0% | 2 | 0 |
+| camera-64/64-10 | 22 | 95.5% | 0 | 0 |
+| camera-64/64-11 | 22 | 100.0% | 0 | 0 |
+| camera-64/64-12 | 25 | 100.0% | 0 | 0 |
+| camera-64/64-13 | 25 | 100.0% | 0 | 0 |
+| camera-64/64-14 | 24 | 100.0% | 0 | 0 |
+| camera-64/64-16 | 26 | 100.0% | 0 | 0 |
+| camera-64/64-17 | 25 | 84.0% | 1 | 0 |
+| camera-64/64-18 | 26 | 100.0% | 0 | 0 |
+| camera-64/64-19 | 26 | 100.0% | 0 | 0 |
+| camera-64/64-20 | 26 | 100.0% | 0 | 0 |
+| camera-69/69-01 | 13 | 92.3% | 0 | 1 |
+| camera-69/69-02 | 12 | 41.7% | 3 | 1 |
+| camera-69/69-03 | 11 | 90.9% | 0 | 0 |
+| camera-69/69-04 | 12 | 91.7% | 0 | 0 |
+| camera-69/69-05 | 13 | 100.0% | 0 | 0 |
+| camera-69/69-06 | 13 | 30.8% | 9 | 0 |
+| camera-69/69-07 | 13 | 84.6% | 0 | 0 |
+| camera-69/69-08 | 13 | 76.9% | 2 | 1 |
+| camera-69/69-09 | 13 | 84.6% | 1 | 0 |
+| camera-69/69-10 | 13 | 61.5% | 2 | 0 |
+| camera-69/69-11 | 13 | 53.8% | 1 | 0 |
+| camera-69/69-12 | 13 | 30.8% | 8 | 0 |
+| camera-69/69-13 | 13 | 100.0% | 0 | 0 |
+| camera-69/69-14 | 13 | 100.0% | 0 | 0 |
+| camera-69/69-15 | 13 | 100.0% | 0 | 0 |
+| camera-69/69-16 | 13 | 100.0% | 0 | 0 |
+| camera-69/69-17 | 13 | 100.0% | 0 | 0 |
+| camera-73/73-01 | 9 | 100.0% | 0 | 0 |
+| camera-73/73-02 | 14 | 100.0% | 0 | 0 |
+| camera-73/73-03 | 14 | 92.9% | 0 | 0 |
+| camera-73/73-04 | 14 | 50.0% | 3 | 0 |
+| camera-73/73-05 | 14 | 92.9% | 1 | 0 |
+| camera-73/73-06 | 14 | 100.0% | 0 | 0 |
+| camera-73/73-07 | 14 | 78.6% | 2 | 0 |
+| camera-78/78-01 | 11 | 100.0% | 0 | 0 |
+| camera-78/78-02 | 12 | 100.0% | 0 | 0 |
+| camera-78/78-03 | 12 | 100.0% | 0 | 0 |
+| camera-78/78-04 | 12 | 100.0% | 0 | 0 |
+| camera-78/78-05 | 12 | 100.0% | 0 | 0 |
+| camera-78/78-06 | 12 | 91.7% | 1 | 0 |
+| camera-78/78-07 | 12 | 91.7% | 1 | 0 |
+| camera-78/78-08 | 12 | 100.0% | 0 | 0 |
+| camera-83/83-01 | 8 | 100.0% | 0 | 0 |
+| camera-83/83-02 | 8 | 100.0% | 0 | 0 |
+| camera-83/83-03 | 7 | 100.0% | 0 | 0 |
+
+#### Twice the training with the context margin, and the verdicts with it (2026-12-18)
+
+**Recipe.** The same tune-only data and 15 % context as the 2026-12-08 verdict weights, trained for 20 epochs instead of 10 and fine-tuned per reference for 10 instead of 5. Three training runs of each recipe, test days, review threshold 0.6 and partly hidden bar 0.90; mean (range):
+
+| Recipe | CNR-EXT R-01 | CNR-EXT R-02 | CNR-EXT R-07 wrong | NDISPark R-01 | NDISPark R-02 |
+| --- | --- | --- | --- | --- | --- |
+| Context, 10 + 5 epochs (the 2026-12-08 verdict) | 90.6 (90.3-90.9) | 92.9 (90.2-94.6) | 3, 2, 2 | 92.0 (89.6-93.6) | 76.6 (68.8-81.2) |
+| No context, 20 + 10 epochs | 90.6 (90.4-91.0) | 92.9 (91.1-93.8) | 4, 5, 5 | 94.5 (93.6-95.2) | 85.4 (76.6-90.6) |
+| **Context, 20 + 10 epochs (adopted)** | 91.2 (91.1-91.3) | 95.1 (93.5-96.7) | 3, 21, 7 | 94.4 (93.3-95.2) | 87.0 (82.8-89.1) |
+
+The two runs above are the verdicts, with the seed-0 weights as for the earlier recipes:
+
+| | CNR-EXT camera 3 (day, twilight, rain) | NDISPark (day, night) |
+| --- | --- | --- |
+| R-01 per-slot accuracy | **91.1 % PASS** (was 90.3) | **94.8 % PASS** (was 93.6) |
+| R-02 free count within tolerance | **95.2 % PASS** (was 94.6; exact 88.1 %) | 89.1 % **FAIL** (was 81.2; exact 71.9 %); 57 of 64 frames, 58 needed |
+| R-05 vs daytime | twilight 97.1 %, rain 101.4 % **PASS** | night 100.0 % **PASS** |
+| R-07 partly hidden readings wrong | 3 of 1,008, none shown free **FAIL** | 1 of 26, shown taken while free **FAIL** |
+| Occupied shown as free | 0 of 7,056 | 3 of 1,571 (one daytime frame, dark cars in shade; none at night) |
+
+**Partly hidden bar, re-checked on the tune days only.** Leave-one-tune-day-out cross-validation of this recipe (115 tune frames, 345 partly hidden readings), seeds 0 and 1, with the rule used on 2026-12-08: the best R-01 with no partly hidden reading wrong. Review threshold 0.6; R-01 / partly hidden readings wrong:
+
+| Bar | 0.80 | 0.85 | 0.90 | 0.95 |
+| --- | --- | --- | --- | --- |
+| Seed 0 | 90.1 % / 0 | 90.0 % / 0 | 89.5 % / 0 | 88.9 % / 0 |
+| Seed 1 | 91.1 % / 3 | 90.7 % / 1 | 90.5 % / 0 | 89.9 % / 0 |
+
+0.90 is the lowest bar with none wrong in both runs, so it stays; seed 0 alone would have allowed 0.80. Review threshold 0.6 is also still the best in both.
+
+**Limits.**
+
+- The recipe was adopted after its test results were seen, so the gain over the old recipe is somewhat optimistic. The tune-day cross-validation doesn't show a gain on CNR-EXT: R-01 89.5 % and 90.5 % against 89.4 % before, R-02 93.9 % in both against 97.4 %. The gain is clearest on NDISPark, which has no cross-validation.
+- The tune days didn't warn about seed 1's 21 wrong partly hidden readings on the test days (0 of 345 on the tune days). 20 of those 21, 6 of seed 2's 7 and all 3 of the verdict's are slot 297, free behind a tree and shown taken. The verdict's 3 depend on the training run.
+- NDISPark's R-02 misses are now 6 of camera 69's 9 scored frames and 1 of camera 73's 9; the other five cameras have none.
+
 
 ## R-04: Update interval
 
