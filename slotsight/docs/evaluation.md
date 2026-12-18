@@ -1952,6 +1952,21 @@ The two runs above are the verdicts, with the seed-0 weights as for the earlier 
 - The tune days didn't warn about seed 1's 21 wrong partly hidden readings on the test days (0 of 345 on the tune days). 20 of those 21, 6 of seed 2's 7 and all 3 of the verdict's are slot 297, free behind a tree and shown taken. The verdict's 3 depend on the training run.
 - NDISPark's R-02 misses are now 6 of camera 69's 9 scored frames and 1 of camera 73's 9; the other five cameras have none.
 
+#### Partial-shadow augmentation (2026-12-18, exploratory, not adopted)
+
+Aimed at NDISPark camera 69's misses (dark cars in tree shade), whose tune split is one frame, so nothing could be tuned on that camera. A soft-edged shadow, 25-75 % as bright, across part of the patch on 40 % of each training batch, on top of the usual augmentation; otherwise the adopted recipe (context 0.15, 20 + 10 epochs), seeds 0-2. How it would be judged was fixed before the runs: first views and days not used as verdicts, then CNR-EXT's tune-day cross-validation; NDISPark reported, not used for choosing.
+
+Mean of three runs, adopted recipe → with shadow:
+
+| Check | R-01 | R-02 | Occupied shown free |
+| --- | --- | --- | --- |
+| ACPDS test views (never trained on), shared model | 81.5 → 82.1 % | 22.2 → 23.4 % | 22 → 23 |
+| CNR-EXT cameras 1, 2, 4-9 on test days, shared model | 95.7 → 95.8 % | 90.1 → 90.5 % | 868 → 896 |
+| CNR-EXT camera 3, tune-day cross-validation (seeds 0 and 1) | 90.0 → 89.7 % | 93.9 → 94.0 % | 2 → 2.5 |
+
+Reported only (test days, three runs): CNR-EXT R-01 91.2 → 91.7 %, R-02 95.1 → 97.3 %, partly hidden readings wrong 3, 21, 7 → 10, 10, 2; NDISPark R-01 94.4 → 94.7 %, R-02 87.0 → 85.9 % (92.2, 85.9, 79.7 %).
+
+No check moves beyond the run-to-run noise, the tune days show no gain, and NDISPark's R-02, the reason for trying it, is slightly lower on average, so the verdict weights stay. The cross-validation also gives no reason to move the partly hidden bar (0.90). NDISPark's R-02 gap sits on one camera with a single tune frame; more labeled tune frames from that camera, not a general training change, is what would test a fix.
 
 ## R-04: Update interval
 
