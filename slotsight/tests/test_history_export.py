@@ -33,17 +33,42 @@ def test_excel_export_matches_the_csv(client, fake_detector, two_slots, app):
     process_two_frames(client, fake_detector)
     response = client.get("/api/history.xlsx")
     assert response.status_code == 200
-    sheet = load_workbook(io.BytesIO(response.data)).active
+    workbook = load_workbook(io.BytesIO(response.data))
+    assert workbook.sheetnames == ["Occupancy history"]
+    sheet = workbook.active
     rows = [[cell if cell is not None else "" for cell in row] for row in sheet.iter_rows(values_only=True)]
     csv_rows = list(csv.reader(io.StringIO(client.get("/api/history.csv").get_data(as_text=True))))
     assert rows == csv_rows
 
 
 def test_exports_work_before_anything_is_processed(client, app):
+    from openpyxl import load_workbook
+
     response = client.get("/api/history.csv")
     assert response.status_code == 200
     assert response.get_data(as_text=True).strip() == ",".join(app.HISTORY_COLUMNS)
-    assert client.get("/api/history.xlsx").status_code == 200
+    response = client.get("/api/history.xlsx")
+    assert response.status_code == 200
+    workbook = load_workbook(io.BytesIO(response.data))
+    assert workbook.sheetnames == ["Occupancy history"]
+    assert [list(row) for row in workbook.active.iter_rows(values_only=True)] == [app.HISTORY_COLUMNS]
+
+
+def test_excel_export_continues_on_new_sheets_past_the_row_limit(client, fake_detector, two_slots, app, monkeypatch):
+    """Excel opens at most 1,048,576 rows a sheet; longer histories continue on more sheets."""
+    from openpyxl import load_workbook
+
+    process_two_frames(client, fake_detector)  # four rows
+    process_two_frames(client, fake_detector)  # eight
+    monkeypatch.setattr(app, "EXCEL_MAX_ROWS", 4)  # a header and three rows a sheet
+    workbook = load_workbook(io.BytesIO(client.get("/api/history.xlsx").data))
+    assert workbook.sheetnames == ["Occupancy history", "Occupancy history 2", "Occupancy history 3"]
+    sheets = [[list(row) for row in sheet.iter_rows(values_only=True)] for sheet in workbook.worksheets]
+    assert [len(rows) for rows in sheets] == [4, 4, 3]
+    assert all(rows[0] == app.HISTORY_COLUMNS for rows in sheets)
+    csv_rows = list(csv.reader(io.StringIO(client.get("/api/history.csv").get_data(as_text=True))))
+    exported = [[cell if cell is not None else "" for cell in row] for rows in sheets for row in rows[1:]]
+    assert exported == csv_rows[1:]  # every row once, in order
 
 
 def test_older_history_files_are_upgraded_in_place(app):

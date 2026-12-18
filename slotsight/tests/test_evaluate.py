@@ -179,6 +179,15 @@ def test_end_to_end_run_scores_writes_predictions_and_caches(app, fake_detector,
     assert evaluate.main() == 2  # R-01 now fails: the 0.9 detection shows as unknown
 
 
+def test_a_missing_slots_file_is_refused_not_created(app, fake_detector, tmp_path, monkeypatch, capsys):
+    labels = write_labels(tmp_path / "labels.csv", [["a.png", "A01", "vacant", "daytime", "0"]])
+    typo = tmp_path / "slot.json"
+    monkeypatch.setattr(sys, "argv", ["evaluate.py", "--labels", str(labels), "--frames-dir", str(tmp_path), "--slots", str(typo)])
+    assert evaluate.main() == 1
+    assert "not found" in capsys.readouterr().err
+    assert not typo.exists()  # not silently filled with the sample layout
+
+
 def test_missing_frames_are_reported(app, fake_detector, tmp_path, monkeypatch, capsys):
     app.save_slots(TWO_SLOTS)
     labels = write_labels(tmp_path / "labels.csv", [["gone.png", "L", "vacant", "daytime", "0"]])

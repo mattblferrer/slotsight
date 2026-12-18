@@ -1,10 +1,10 @@
-"""Safeguard against cars the detector misses: does a "vacant" slot still look empty?
+"""Safeguard against missed cars: does a "vacant" slot still look empty?
 
-The detector-based classifier can only see cars it detects; a missed car leaves its
-slot reading confidently free, the costly error behind R-07. This check learns what
-each slot looks like when empty and turns a "vacant" reading into "unknown" when the
-slot looks too different from that (decided 2026-11-17, docs/PLAN.md). It never
-turns anything into "occupied".
+A car that both models miss (the slot classifier and the detector's vote, see
+classifier.combine) leaves its slot reading confidently free, the costly error
+behind R-07. This check learns what each slot looks like when empty and turns a
+"vacant" reading into "unknown" when the slot looks too different from that
+(decided 2026-11-17, docs/PLAN.md). It never turns anything into "occupied".
 
 How it works (the training-free empty-reference method of classical parking
 systems, with the reference updated only while the slot reads vacant):
@@ -13,7 +13,7 @@ systems, with the reference updated only while the slot reads vacant):
   is resized to 48x48 and normalised to zero mean and unit spread, which softens
   brightness and contrast changes.
 - The slot's reference is a running average of those crops, taken from the
-  detector's vacant readings whose edge density is low for that slot: at most
+  slot's vacant readings whose edge density is low for that slot: at most
   1.5x the slot's own baseline (the 25th percentile of its edge density over its
   last 30 vacant readings) + 0.01. Lighting changes add few edges and are learned;
   cars usually add many and are not. (An earlier rule that only absorbed readings
@@ -23,16 +23,18 @@ systems, with the reference updated only while the slot reads vacant):
   the threshold (setting `empty_check_threshold`, default 0.8, 0 = off), a vacant
   reading becomes unknown, with the reason "doesn't look empty".
 
-Measured on PKLot (public data, proxy only; 603 frames, frames hours apart): at
-0.8 the check cut occupied slots shown as free from 9,167 to 3,604 (-61 %) while
-4.0 % of truly empty slots became unknown (628 of 15,646). At 0.6: -82 % and 13.1 %.
+Measured on PKLot (public data, proxy only; 603 frames, frames hours apart), with
+the detector alone: at 0.8 the check cut occupied slots shown as free from 9,167 to
+3,604 (-61 %) while 4.0 % of truly empty slots became unknown (628 of 15,646). At
+0.6: -82 % and 13.1 %. With the slot classifier it halved the remaining false
+"free" readings (48 to 21) for 0.5 points of accuracy (docs/PLAN.md, 2026-11-17).
 
 During warm-up (fewer than MIN_HISTORY vacant readings, so no edge baseline yet), a
 reading the check itself flags is not learned, so a car that appears in the first
 few frames is not absorbed.
 
-Limits: the first vacant reading of a slot seeds its reference, so a car the
-detector misses from the very start is learned as "empty" until it leaves. A
+Limits: the first vacant reading of a slot seeds its reference, so a car missed
+from the very start is learned as "empty" until it leaves. A
 missed car with fewer edges than the empty slot (a plain roof over textured
 pavement such as cobbles) can also be learned as "empty"; check this on the lot's
 own labeled sessions (`evaluate.py` reports what the check caught and cost). A moved
@@ -123,8 +125,8 @@ class EmptyReference:
 
         `results` are single-frame statuses after the review threshold, in slot order.
         Adds `empty_diff` (the difference, or None) to every result and `reason` to
-        the ones changed. Learns from the detector's vacant readings with low edge
-        density, unless `learn` is False (re-checking a frame already seen).
+        the ones changed. Learns from vacant readings with low edge density, unless
+        `learn` is False (re-checking a frame already seen).
         """
         if threshold <= 0:
             return [{**result, "empty_diff": None} for result in results]
@@ -150,7 +152,7 @@ class EmptyReference:
                 if not learn:
                     checked.append(result)
                     continue
-                # Learn from the detector's vacant reading if its edges look like an empty slot.
+                # Learn from this vacant reading if its edges look like an empty slot.
                 density = edge_density(edges, slot_polygon(grey, slot["points"]))
                 history = self._densities.setdefault(key, deque(maxlen=HISTORY))
                 baseline = float(np.percentile(history, BASELINE_PERCENTILE)) if len(history) >= MIN_HISTORY else None

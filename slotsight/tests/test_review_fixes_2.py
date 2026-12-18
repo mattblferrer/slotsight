@@ -34,7 +34,7 @@ def test_review_slider_keeps_a_missed_car_unknown_during_a_live_run(client, fake
             app.store_reading(scene(), "cam", [], smooth=True)
         before = app.store_reading(scene(car=True), "cam", [], smooth=True)["slots"][0]
     assert before["status"] == "unknown" and before["reason"] == "doesn't look empty"
-    after = client.post("/api/review-threshold", json={"review_threshold": 0.6}).get_json()["slots"][0]
+    after = client.post("/api/settings", json={"review_threshold": 0.6}).get_json()["slots"][0]
     assert after["status"] == "unknown" and after["reason"] == "doesn't look empty"
     assert after["changed_at"] is not None  # still smoothed, with its history
 
@@ -63,7 +63,7 @@ def test_revise_replaces_the_last_reading():
 def test_saving_over_an_unreadable_settings_file_is_refused(client, app):
     app.SETTINGS_PATH.parent.mkdir(parents=True)
     app.SETTINGS_PATH.write_text('{"lot_name": "My lot", oops', encoding="utf-8")
-    response = client.post("/api/review-threshold", json={"review_threshold": 0.6})
+    response = client.post("/api/settings", json={"review_threshold": 0.6})
     assert response.status_code == 409 and "Nothing was saved" in response.get_json()["error"]
     assert app.SETTINGS_PATH.read_text(encoding="utf-8") == '{"lot_name": "My lot", oops'
     config = client.post("/api/config", json={"slots": TWO_SLOTS, "lot_name": "x", "review_threshold": 0.7})
@@ -83,7 +83,7 @@ def test_threshold_changes_reuse_the_classifier_output(client, fake_detector, tw
 
     monkeypatch.setattr(app.slot_classifier, "predict", predict)
     client.post("/api/process", data=png_upload(blank_frame()), content_type="multipart/form-data")
-    client.post("/api/review-threshold", json={"review_threshold": 0.6})
+    client.post("/api/settings", json={"review_threshold": 0.6})
     assert calls == [False]  # once, for the new frame, outside state_lock; reused afterwards
     moved = [{"id": "L", "points": [[0, 0], [45, 0], [45, 100], [0, 100]]}, TWO_SLOTS[1]]
     client.post("/api/config", json={"slots": moved, "lot_name": "x", "review_threshold": 0.7})
@@ -223,7 +223,7 @@ def test_history_rows_skip_a_half_written_last_row(app, monkeypatch):
             return False
 
     monkeypatch.setattr(app, "state_lock", NoLock())
-    rows = app.history_rows()
+    rows = list(app.history_rows())
     assert len(rows) == 2 and rows[1][1] == "A"
 
 

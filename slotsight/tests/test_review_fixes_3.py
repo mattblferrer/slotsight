@@ -41,7 +41,7 @@ def once_during_classifier_call(app, monkeypatch, action):
 def test_setting_and_upload_responses_carry_the_camera_status(client, app, fake_detector, two_slots):
     upload = process(client)
     assert {"camera", "job", "model_status"} <= upload.keys()
-    for url, body in (("/api/settings", {"review_threshold": 0.6}), ("/api/review-threshold", {"review_threshold": 0.5})):
+    for url, body in (("/api/settings", {"review_threshold": 0.6}), ("/api/settings", {"lot_name": "North"})):
         data = client.post(url, json=body).get_json()
         assert {"camera", "job", "model_status"} <= data.keys(), url
 

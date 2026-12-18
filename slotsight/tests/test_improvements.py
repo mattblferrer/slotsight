@@ -19,6 +19,34 @@ T0 = datetime(2026, 11, 17, 8, 0, tzinfo=timezone.utc)
 # --- Detection boxes on the preview -------------------------------------------------------
 
 
+def test_the_frame_image_has_its_own_link_and_is_drawn_once_per_reading(client, fake_detector, two_slots, app, monkeypatch):
+    assert client.get("/api/frame.jpg").status_code == 404  # no reading yet
+    assert "preview_url" not in client.get("/api/status").get_json()
+    first = client.post("/api/process", data=png_upload(blank_frame()), content_type="multipart/form-data").get_json()
+    assert "preview_image" not in first and first["preview_url"].startswith("/api/frame.jpg?v=")
+    polled = client.get("/api/status")
+    assert polled.get_json()["preview_url"] == first["preview_url"]  # a poll: the same link
+    assert len(polled.data) < 10_000  # the image is not in the status
+
+    drawn = []
+    real_annotate = app.annotate_frame
+    monkeypatch.setattr(app, "annotate_frame", lambda *args: drawn.append(1) or real_annotate(*args))
+    history_size = app.HISTORY_PATH.stat().st_size
+    for _ in range(2):
+        image = client.get(first["preview_url"])
+        assert image.status_code == 200 and image.mimetype == "image/jpeg"
+        assert image.headers["Cache-Control"] == "no-store"
+        assert cv2.imdecode(np.frombuffer(image.data, np.uint8), cv2.IMREAD_COLOR).shape == (480, 640, 3)
+    assert len(drawn) == 1  # drawn once, then served from memory
+    assert app.HISTORY_PATH.stat().st_size == history_size  # read-only
+
+    # A new threshold re-draws the slots: a new link, and a new image.
+    changed = client.post("/api/settings", json={"review_threshold": 0.95}).get_json()
+    assert changed["preview_url"] != first["preview_url"]
+    client.get(changed["preview_url"])
+    assert len(drawn) == 2
+
+
 def test_detection_counts_only_when_it_overlaps_a_slot_enough(app):
     import app as slotsight
 
@@ -222,6 +250,61 @@ def test_trends_range_ends_at_the_latest_reading_not_now():
     old = datetime(2025, 1, 1, 12, tzinfo=timezone.utc)
     data = trends.summarize(history([(old, {"A": "vacant"})]), "7d")
     assert data["end"].startswith("2025-01-01") and data["frames"] == 1
+
+
+def test_trends_count_two_frames_in_one_second_as_two_frames():
+    # Timestamps are to the second: two readings logged within one second (an image
+    # checked twice, or sampling faster than 1 s) share timestamp, source and offset.
+    rows = history([(T0, {"A": "vacant", "B": "occupied"}), (T0, {"A": "vacant", "B": "vacant"})])
+    data = trends.summarize(rows, "24h")
+    filled = [point for point in data["series"] if point["free"] is not None]
+    assert data["frames"] == 2
+    assert filled[-1]["total"] == 2 and filled[-1]["free"] == 1.5  # not 3 free of 4
+
+
+def test_trends_accept_rows_as_a_stream():
+    rows = history([(T0, {"A": "vacant"}), (T0 + timedelta(minutes=1), {"A": "occupied"})])
+    assert trends.summarize(iter(rows), "24h") == trends.summarize(rows, "24h")
+
+
+def write_history(path, frames, mode="w"):
+    """Append rows like append_history() for each (time, {slot: status}) frame."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open(mode, newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        if mode == "w":
+            writer.writerow(["timestamp", "slot_id", "status", "confidence", "source", "frame_time_s", "raw_status"])
+        for at, statuses in frames:
+            for slot, status in statuses.items():
+                writer.writerow([at.isoformat(timespec="seconds"), slot, status, "0.9", "cam", "", status])
+
+
+def test_trends_read_only_what_was_appended(client, app, monkeypatch):
+    write_history(app.HISTORY_PATH, [(T0, {"A": "vacant", "B": "vacant"})])
+    assert client.get("/api/trends").get_json()["frames"] == 1
+    parsed = []
+    real_add_rows = trends.FrameCounts.add_rows
+    monkeypatch.setattr(trends.FrameCounts, "add_rows", lambda self, rows: real_add_rows(self, parsed.extend(rows := list(rows)) or rows))
+    write_history(app.HISTORY_PATH, [(T0 + timedelta(minutes=10), {"A": "occupied", "B": "vacant"})], mode="a")
+    data = client.get("/api/trends").get_json()
+    assert data["frames"] == 2 and data["series"][-1]["free"] == 1.0
+    assert len(parsed) == 2  # the two new rows, not the whole file again
+    assert client.get("/api/trends").get_json() == data and len(parsed) == 2  # nothing new: nothing read
+
+
+def test_trends_wait_for_a_half_written_frame_and_reread_a_replaced_file(client, app):
+    write_history(app.HISTORY_PATH, [(T0, {"A": "vacant", "B": "vacant"})])
+    with app.HISTORY_PATH.open("a", encoding="utf-8") as file:
+        file.write(f"{(T0 + timedelta(minutes=10)).isoformat()},A,occupied,0.9,cam,,occ")  # still being written
+    assert client.get("/api/trends").get_json()["frames"] == 1
+    with app.HISTORY_PATH.open("a", newline="", encoding="utf-8") as file:
+        file.write("upied\r\n")
+    data = client.get("/api/trends").get_json()
+    assert data["frames"] == 2 and data["series"][-1]["free"] == 0.0  # the frame's one row, completed
+    # A new, shorter file (an archived history): read afresh, not from the old position.
+    write_history(app.HISTORY_PATH, [(T0, {"A": "occupied"})])
+    data = client.get("/api/trends").get_json()
+    assert data["frames"] == 1 and data["series"][-1]["free"] == 0.0
 
 
 def test_trends_endpoint_is_read_only_and_validates_range(client, fake_detector, two_slots, app):

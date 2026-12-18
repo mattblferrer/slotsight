@@ -3,7 +3,7 @@
 This folder holds downloaded detection models. Git ignores everything here except this file.
 
 - On first run, `python slotsight/app.py` downloads the default model, **YOLO11 small** (`yolo11s.pt`, 19 MB), from Ultralytics' GitHub release. Until it finishes, the dashboard shows "Downloading" and every slot shows as unknown.
-- To install other models, use **Configure slots > Detection model** in the dashboard, or a terminal:
+- To install other models, use **Settings > Detection model and resolution** in the dashboard, or a terminal:
 
   ```powershell
   python slotsight/scripts/models.py list

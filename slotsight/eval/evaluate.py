@@ -628,8 +628,9 @@ def main() -> int:
     partly_hidden: list[str] = []
     try:
         for labels_path, frames_dir, slots_path, prefix in sources:
-            if not slots_path.is_file() and args.dataset:
-                raise LabelError(f"{slots_path} not found")
+            if not slots_path.is_file():
+                # load_slots() would create it from the 12-slot sample layout and score against that.
+                raise LabelError(f"{slots_path} not found (pass --slots, or save a layout on the dashboard first)")
             slotsight.CONFIG_PATH = slots_path
             slots = slotsight.load_slots()
             ids = [str(slot["id"]) for slot in slots]

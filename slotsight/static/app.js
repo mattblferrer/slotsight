@@ -474,10 +474,10 @@ function render(data) {
   renderActivity(data, changed);
   if ("camera" in data) renderCamera(data); // a payload without it must not clear the warning
   if ("job" in data) renderJob(data.job);
-  // The frame is a large data URL: only hand it to the image when it changes.
-  if (data.preview_image && data.preview_image !== state.previewSrc) {
-    state.previewSrc = data.preview_image;
-    $("mapPreviewImage").src = data.preview_image;
+  // Each reading has its own image link: the image downloads only when it changes.
+  if (data.preview_url && data.preview_url !== state.previewSrc) {
+    state.previewSrc = data.preview_url;
+    $("mapPreviewImage").src = data.preview_url;
     $("lotMap").classList.add("has-preview");
   }
   trackFreshness(data);
@@ -503,8 +503,6 @@ async function refresh() {
     if (state.editing) return;
     state.offline = false;
     state.slotConfig = data.slots.map((item) => slotConfigOf(item));
-    state.lotName = data.lot_name || state.lotName;
-    state.reviewThreshold = data.review_threshold ?? state.reviewThreshold;
     render(data);
   } catch (error) {
     // Shown where the live state is shown (top bar, health card, map), not in a form.
@@ -1082,8 +1080,9 @@ $("uploadForm").addEventListener("submit", async (event) => {
     ? "Processing frame..."
     : "Refreshing latest reading...";
   const formData = new FormData();
+  const recordedAt = recordedAtIso();
   if (file) formData.append("source", file);
-  if (file && recordedAtIso()) formData.append("recorded_at", recordedAtIso());
+  if (file && recordedAt) formData.append("recorded_at", recordedAt);
   try {
     const response = await fetch("/api/process", {
       method: "POST",

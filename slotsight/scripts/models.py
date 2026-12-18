@@ -1,6 +1,6 @@
 """List, install and choose SlotSight's detection models from a terminal.
 
-The dashboard's Configure dialog does the same; both use the registry in
+The dashboard's Settings dialog does the same; both use the registry in
 slotsight/detectors.py and download into slotsight/models/.
 
 Usage (from the repository root):

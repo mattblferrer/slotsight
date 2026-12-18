@@ -25,6 +25,7 @@
       return ["downloading", "loading"].includes(model.state)
         ? { text: "Model loading", tone: "warn", current: false }
         : { text: "No frame yet", tone: "idle", current: false };
+    if (job && job.state === "starting") return { text: "Starting source", tone: "idle", current: true };
     if (job && job.state === "running") {
       const quiet = Math.round((Date.now() - lastChangeAt) / 1000);
       if (quiet > Math.max(STALE_MIN_S, 3 * (Number(job.interval_s) || 0)))

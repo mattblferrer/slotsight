@@ -75,6 +75,9 @@ def test_one_button_system():
 
 def test_settings_dialog_applies_each_change_and_shows_one_frame():
     assert "Configure slots" not in INDEX and "Configure slots" not in APP_JS
+    # Messages from the server and the model docs name the dialog as it is now.
+    for path in ("app.py", "scripts/models.py", "models/README.md"):
+        assert "Configure" not in (SLOTSIGHT_DIR / path).read_text(encoding="utf-8"), path
     assert "Save configuration" not in INDEX  # each control saves itself (POST /api/settings)
     assert "/api/settings" in APP_JS
     # The annotated frame is shown once, on the map; the second copy in the source panel is gone.

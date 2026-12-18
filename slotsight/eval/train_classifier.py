@@ -68,9 +68,12 @@ def load_set(slots: list[dict], labels_path: Path, frames_dir: Path, only: list[
                 by_frame[frame][row["slot_id"]] = row["true_status"]
     frames = []
     for frame, statuses in sorted(by_frame.items()):
-        image = cv2.imdecode(np.fromfile(str(frames_dir / frame), dtype=np.uint8), cv2.IMREAD_COLOR)
+        try:
+            image = cv2.imdecode(np.fromfile(str(frames_dir / frame), dtype=np.uint8), cv2.IMREAD_COLOR)
+        except OSError:  # a labeled frame that was moved or deleted
+            image = None
         if image is None:
-            print(f"skipping unreadable frame {frame}", file=sys.stderr)
+            print(f"skipping missing or unreadable frame {frame}", file=sys.stderr)
             continue
         patches = np.stack([classifier.warp_slot(image, points[slot_id], margin) for slot_id in statuses])
         targets = np.array([1 if status == "occupied" else 0 for status in statuses.values()])

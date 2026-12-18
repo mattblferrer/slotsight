@@ -120,7 +120,7 @@ def test_config_and_threshold_changes_keep_the_reading_time(client, fake_detecto
     rows = len(history_rows(app))
     time.sleep(1.1)  # timestamps have one-second resolution
     client.post("/api/config", json={"slots": two_slots, "lot_name": "Test", "review_threshold": 0.7})
-    client.post("/api/review-threshold", json={"review_threshold": 0.6})
+    client.post("/api/settings", json={"review_threshold": 0.6})
     after = client.get("/api/status").get_json()
     assert after["updated_at"] == first["updated_at"]
     assert len(history_rows(app)) == rows
@@ -156,9 +156,11 @@ def test_config_saves_slots_and_settings(client, app):
 
 
 def test_review_threshold_validation(client, app):
-    assert client.post("/api/review-threshold", json={"review_threshold": -0.1}).status_code == 400
-    assert client.post("/api/review-threshold", json={"review_threshold": "x"}).status_code == 400
-    assert client.post("/api/review-threshold", json={"review_threshold": 0.5}).status_code == 200
+    assert client.post("/api/settings", json={"review_threshold": -0.1}).status_code == 400
+    assert client.post("/api/settings", json={"review_threshold": "x"}).status_code == 400
+    assert client.post("/api/settings", json={"review_threshold": 0.5}).status_code == 200
+    # The old single-setting route is gone (decided 2026-12-18): /api/settings saves it.
+    assert client.post("/api/review-threshold", json={"review_threshold": 0.5}).status_code == 404
 
 
 # --- Video ---------------------------------------------------------------------------

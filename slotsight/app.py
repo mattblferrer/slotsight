@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import base64
 import csv
 import io
+import itertools
 import json
 import os
 import tempfile
@@ -10,7 +10,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable, Iterator
 
 import cv2
 import numpy as np
@@ -120,6 +120,13 @@ latest_frame_smooth = False  # the latest frame came from a video or live source
 # a threshold change doesn't run the classifier again.
 latest_frame_probabilities: tuple[list, list | None] | None = None
 _snapshot_probabilities: tuple[list, list | None] | None = None  # what the last snapshot used
+# The map's background image for the latest reading: (version, annotate_frame's arguments),
+# drawn on request by GET /api/frame.jpg and kept there as (version, JPEG bytes).
+latest_preview: tuple[str, tuple] | None = None
+_snapshot_preview: tuple[str, tuple] | None = None  # what the last snapshot would draw
+_preview_jpeg: tuple[str, bytes] | None = None
+PREVIEW_PREFIX = os.urandom(4).hex()  # so a restarted server never reuses an image link
+_preview_numbers = itertools.count(1)
 
 DEFAULT_SLOTS = [
     {"id": "A01", "points": [[12, 18], [27, 17], [29, 39], [13, 40]]},
@@ -371,7 +378,7 @@ def model_problem(status: dict[str, Any]) -> str:
     """What stops frames from being processed, as a message for the user."""
     hints = {
         "downloading": "It is still downloading; try again in a moment.",
-        "missing": "Install it under Configure slots > Detection model, or run: python slotsight/scripts/models.py install " + status["id"],
+        "missing": "Install it under Settings > Detection model and resolution, or run: python slotsight/scripts/models.py install " + status["id"],
         "needs_package": "Its Python package is missing: " + status["message"],
     }
     return f"Detection model {status['name']} is not ready ({status['state']}). {hints.get(status['state'], status['message'])}"
@@ -400,7 +407,7 @@ def detect_vehicles(frame) -> list[tuple[float, float, float, float, float]]:
         raise DetectionError(f"Vehicle detection failed: {error}") from error
 
 
-def prepare_model(download_default: bool = True) -> threading.Thread | None:
+def prepare_model(download_default: bool = True) -> None:
     """Get the configured model ready in the background after startup.
 
     The default model is downloaded on first run (R-03 needs a detector out of the
@@ -418,7 +425,6 @@ def prepare_model(download_default: bool = True) -> threading.Thread | None:
             app.logger.warning(model_problem(status))
     except DetectorError as error:
         app.logger.warning("Model preparation skipped: %s", error)
-    return None
 
 
 def require_model_blocking(download_default: bool = True) -> dict[str, Any]:
@@ -606,8 +612,8 @@ def annotate_frame(
     detections,
     overlap_threshold: float = DEFAULT_OVERLAP_THRESHOLD,
     review_threshold: float = DEFAULT_REVIEW_THRESHOLD,
-) -> str:
-    """The preview image: slots filled and outlined by status, plus every vehicle detection."""
+) -> bytes:
+    """The preview image as a JPEG: slots filled and outlined by status, plus every vehicle detection."""
     canvas = frame.copy()
     height, width = canvas.shape[:2]
     overlay = canvas.copy()
@@ -625,7 +631,7 @@ def annotate_frame(
     encoded, buffer = cv2.imencode(".jpg", canvas, [cv2.IMWRITE_JPEG_QUALITY, 88])
     if not encoded:
         raise ValueError("Could not encode annotated frame")
-    return "data:image/jpeg;base64," + base64.b64encode(buffer).decode("ascii")
+    return buffer.tobytes()
 
 
 def snapshot(
@@ -657,16 +663,16 @@ def snapshot(
     downloads or loads, and when it is broken, every slot is "unknown" (the error is
     in `model_status`). These readings are never recorded.
     """
+    global _snapshot_probabilities, _snapshot_preview
     slots = load_slots()
     settings = load_settings()
+    review_threshold = settings["review_threshold"]
     current_model = model_status()
-    has_model = current_model["state"] in PREPARING_MODEL_STATES
     no_model = current_model["state"] in NO_MODEL_STATES
     updated_at: str | None = None
     if frame is not None:
         if detections is None:
             detections = detect_vehicles(frame)
-        global _snapshot_probabilities
         if not settings["slot_classifier"]:
             # Switched off: output computed before the switch (a frame in flight, the
             # cache) must not decide. The setting is read under state_lock, here.
@@ -674,24 +680,7 @@ def snapshot(
         elif probabilities is None:
             probabilities = slot_probabilities(frame, slots, settings)  # rare fallback under state_lock
         _snapshot_probabilities = (slots, probabilities)
-        # The review threshold is applied inside decide() for frames.
-        results = decide(frame, slots, detections, settings, probabilities)
-        source = source or "latest frame"
-        updated_at = (processed_at or datetime.now(timezone.utc)).isoformat(timespec="seconds")
-    elif has_model:
-        results, source, record = waiting_results(slots), "none", False
-    elif no_model:
-        results, source, record = demo_results(slots), "demo", False
-        updated_at = now_iso()
-    else:
-        results, source, record = waiting_results(slots), "model error", False
-
-    review_threshold = settings["review_threshold"]
-    if frame is None:
-        apply_review_threshold(results, review_threshold)
-        hidden = partly_hidden_ids(slots)  # the demo, too, never shows a partly hidden slot free
-        results = [classifier.hold_partly_hidden(result, review_threshold) if result["id"] in hidden else result for result in results]
-    if frame is not None:
+        results = decide(frame, slots, detections, settings, probabilities)  # applies the review threshold
         if smooth:
             # Frames of a video or live source: catch missed cars, then smooth.
             at = captured_at or processed_at or datetime.now(timezone.utc)
@@ -699,6 +688,20 @@ def snapshot(
             results = tracker.revise(results, at) if revise else tracker.update(results, at)
         else:
             results = unsmoothed(results)
+        source = source or "latest frame"
+        updated_at = (processed_at or datetime.now(timezone.utc)).isoformat(timespec="seconds")
+    else:
+        record = False  # only a processed frame is ever recorded
+        if current_model["state"] in PREPARING_MODEL_STATES:
+            results, source = waiting_results(slots), "none"
+        elif no_model:
+            results, source = demo_results(slots), "demo"
+            updated_at = now_iso()
+        else:
+            results, source = waiting_results(slots), "model error"
+        apply_review_threshold(results, review_threshold)
+        hidden = partly_hidden_ids(slots)  # the demo, too, never shows a partly hidden slot free
+        results = [classifier.hold_partly_hidden(result, review_threshold) if result["id"] in hidden else result for result in results]
     if record:
         append_history(results, source, frame_time_s, captured_at)
     occupied = sum(result["status"] == "occupied" for result in results)
@@ -726,9 +729,11 @@ def snapshot(
         "classifier": {**slot_classifier.status(), "enabled": settings["slot_classifier"]},
     }
     if frame is not None:
-        response["preview_image"] = annotate_frame(
-            frame, slots, results, detections, settings["overlap_threshold"], review_threshold
-        )
+        # The image is drawn when the browser asks for it (GET /api/frame.jpg), outside
+        # state_lock, and only once per reading: polls carry the link, not the image.
+        version = f"{PREVIEW_PREFIX}-{next(_preview_numbers)}"
+        _snapshot_preview = (version, (frame, slots, results, detections, settings["overlap_threshold"], review_threshold))
+        response["preview_url"] = f"/api/frame.jpg?v={version}"
     return response
 
 
@@ -740,7 +745,7 @@ def reclassify_latest_frame(probabilities=None) -> None:
     classifier output should be computed outside the lock and passed in. A frame from
     a video or live source keeps its safeguards (empty check, smoothing).
     """
-    global latest_frame_snapshot, latest_frame_probabilities
+    global latest_frame_snapshot, latest_frame_probabilities, latest_preview
     if latest_frame is None:
         return
     slots = load_slots()
@@ -759,6 +764,7 @@ def reclassify_latest_frame(probabilities=None) -> None:
         probabilities=probabilities,
     )
     latest_frame_probabilities = _snapshot_probabilities
+    latest_preview = _snapshot_preview
 
 
 def store_reading(
@@ -779,7 +785,7 @@ def store_reading(
     """
     global latest_frame_snapshot, latest_frame, latest_frame_detections, latest_frame_source
     global latest_frame_time_s, latest_frame_captured_at, latest_frame_processed_at, latest_frame_model
-    global latest_frame_smooth, latest_frame_probabilities
+    global latest_frame_smooth, latest_frame_probabilities, latest_preview
     latest_frame = frame
     latest_frame_smooth = smooth
     latest_frame_model = model_status()["name"]
@@ -802,6 +808,7 @@ def store_reading(
         probabilities=probabilities,
     )
     latest_frame_probabilities = _snapshot_probabilities
+    latest_preview = _snapshot_preview
     return latest_frame_snapshot
 
 
@@ -917,6 +924,28 @@ def status():
     return jsonify(current_payload())
 
 
+@app.get("/api/frame.jpg")
+def frame_image():
+    """The latest frame with the slots and detections drawn: the map's background.
+
+    The status gives its link (`preview_url`), which changes with every reading.
+    Drawn on the first request for a reading, without state_lock (the reading is
+    replaced in one step, never changed), and kept until the next one. Read-only.
+    """
+    global _preview_jpeg
+    preview = latest_preview
+    if preview is None:
+        return jsonify({"error": "No frame has been processed yet."}), 404
+    version, drawing = preview
+    cached = _preview_jpeg
+    if cached is None or cached[0] != version:
+        cached = (version, annotate_frame(*drawing))
+        _preview_jpeg = cached
+    response = send_file(io.BytesIO(cached[1]), mimetype="image/jpeg")
+    response.headers["Cache-Control"] = "no-store"  # each reading has its own link anyway
+    return response
+
+
 def slot_config_problem(slots: list[Any]) -> str | None:
     """Why a slot list can't be saved, or None if it is valid."""
     seen: set[str] = set()
@@ -1019,8 +1048,8 @@ def config():
 @app.post("/api/settings")
 def update_settings():
     """Save some of the dialog's settings without touching the slot layout (the
-    Settings dialog applies each control as it changes). Returns the re-classified
-    latest reading, like /api/review-threshold."""
+    Settings dialog applies each control as it changes). Returns the status with the
+    latest reading re-classified."""
     payload = request.get_json(silent=True) or {}
     updates, error = settings_updates(payload)
     if error:
@@ -1039,22 +1068,6 @@ def update_settings():
             fresh = None  # a new frame or layout meanwhile: classify again under the lock
         reclassify_latest_frame(fresh)
     # The whole status payload, so the page doesn't lose the camera warning or the job.
-    return jsonify(current_payload())
-
-
-@app.post("/api/review-threshold")
-def review_threshold():
-    payload = request.get_json(silent=True) or {}
-    raw_threshold: Any = payload.get("review_threshold")
-    try:
-        threshold = float(raw_threshold)
-    except (TypeError, ValueError):
-        return jsonify({"error": "Review confidence must be a number from 0 to 1."}), 400
-    if not 0 <= threshold <= 1:
-        return jsonify({"error": "Review confidence must be between 0% and 100%."}), 400
-    with state_lock:
-        save_settings(review_threshold=threshold)
-        reclassify_latest_frame()
     return jsonify(current_payload())
 
 
@@ -1201,24 +1214,91 @@ def select_model():
     return jsonify({"job": job, "active": model_id, "message": f"Using {spec.name}. New frames use it; the last reading is unchanged."})
 
 
-def history_rows() -> list[list[str]]:
+def history_rows() -> Iterator[list[str]]:
     """The history as rows in the current column order, header first. Read-only.
 
-    Read without state_lock, so status polls and new frames never wait on a large
-    history; a row still being appended (no final newline yet) is left out. The format
-    upgrade replaces the file atomically. An older file with fewer columns gets blanks
-    for the new ones.
+    The file is read in one go without state_lock, so status polls and new frames
+    never wait on a large history; a row still being appended (no final newline yet)
+    is left out. The format upgrade replaces the file atomically. An older file with
+    fewer columns gets blanks for the new ones. Rows are parsed as they are consumed,
+    so exports and trends never hold every row in memory at once (a day of live
+    readings is about half a million rows).
     """
     text = HISTORY_PATH.read_text(encoding="utf-8") if HISTORY_PATH.exists() else ""
     if text and not text.endswith("\n"):
         text = text[: text.rfind("\n") + 1]  # drop a half-written last row
-    rows = [HISTORY_COLUMNS]
-    for record in csv.DictReader(io.StringIO(text)):
-        rows.append([record.get(column) or "" for column in HISTORY_COLUMNS])
-    return rows
+    yield list(HISTORY_COLUMNS)
+    yield from in_history_columns(csv.DictReader(io.StringIO(text)))
 
 
-_trends_cache: tuple[tuple, dict[str, Any]] | None = None  # (key, result), replaced in one step
+def in_history_columns(records: Iterable[dict[str, str | None]]) -> Iterator[list[str]]:
+    """History records as rows in the current column order; missing columns are blank."""
+    for record in records:
+        yield [record.get(column) or "" for column in HISTORY_COLUMNS]
+
+
+class HistoryTrends:
+    """The Trends panel's counts, kept current by reading only what was appended to
+    the history since the last request (decided 2026-12-18): re-parsing a day of live
+    readings took seconds on every refresh. A different, replaced or shortened file
+    (another HISTORY_PATH, the format upgrade, an archived history) is read afresh.
+
+    Read-only, and outside state_lock: trend requests share their own lock, so status
+    polls and new frames never wait on them. A row still being written (no final
+    newline yet) is read on a later request.
+    """
+
+    CHUNK_BYTES = 4 << 20  # read the file in parts: a day of readings is about 35 MB
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._restart(None)
+
+    def _restart(self, source: tuple[str, int, int] | None) -> None:
+        self._source = source  # (path, device, file id) of the file read so far
+        self._offset = 0  # bytes read: up to the end of the last complete row
+        self._fieldnames: list[str] | None = None  # the file's header row
+        self._counts = trends.FrameCounts()
+
+    def summary(self, range_key: str) -> dict[str, Any]:
+        with self._lock:
+            self._read_appended()
+            return self._counts.summary(range_key)
+
+    def _read_appended(self) -> None:
+        try:
+            stat = HISTORY_PATH.stat()
+        except FileNotFoundError:
+            self._restart(None)
+            return
+        source = (str(HISTORY_PATH), stat.st_dev, stat.st_ino)
+        if source != self._source or stat.st_size < self._offset:
+            self._restart(source)
+        if stat.st_size == self._offset:
+            return
+        with HISTORY_PATH.open("rb") as file:
+            file.seek(self._offset)
+            pending = b""
+            while chunk := file.read(self.CHUNK_BYTES):
+                pending += chunk
+                complete = pending[: pending.rfind(b"\n") + 1]
+                pending = pending[len(complete) :]
+                if complete:
+                    self._add(complete)
+
+    def _add(self, complete: bytes) -> None:
+        """Count complete history lines (the file's header line first, on a fresh read)."""
+        self._offset += len(complete)
+        first = self._fieldnames is None
+        reader = csv.DictReader(io.StringIO(complete.decode("utf-8")), fieldnames=self._fieldnames)
+        rows = in_history_columns(reader)
+        if first:
+            self._fieldnames = reader.fieldnames  # read from the first line
+            rows = itertools.chain([HISTORY_COLUMNS], rows)
+        self._counts.add_rows(rows)
+
+
+history_trends = HistoryTrends()
 
 
 @app.get("/api/trends")
@@ -1227,18 +1307,7 @@ def get_trends():
     range_key = request.args.get("range", "24h")
     if range_key not in trends.RANGES:
         return jsonify({"error": f"range must be one of {', '.join(trends.RANGES)}"}), 400
-    try:
-        stat = HISTORY_PATH.stat()
-        key = (str(HISTORY_PATH), stat.st_size, stat.st_mtime_ns, range_key)
-    except FileNotFoundError:
-        key = (str(HISTORY_PATH), 0, 0, range_key)
-    global _trends_cache
-    cached = _trends_cache  # read once: another request may replace it meanwhile
-    if cached is not None and cached[0] == key:
-        return jsonify(cached[1])
-    result = trends.summarize(history_rows(), range_key)  # re-aggregate only when the history changed
-    _trends_cache = (key, result)
-    return jsonify(result)
+    return jsonify(history_trends.summary(range_key))
 
 
 @app.get("/label")
@@ -1290,12 +1359,13 @@ def save_label_frame():
     slots = payload.get("slots")
     if not isinstance(slots, list):
         return jsonify({"error": "Provide a slots list."}), 400
+    slot_ids = label_slot_ids()
     try:
         labeling.resolve_frame(EVAL_FRAMES_DIR, frame)
-        saved = labeling.save_frame(LABELS_PATH, frame, str(payload.get("condition", "")), slots, label_slot_ids())
+        saved = labeling.save_frame(LABELS_PATH, frame, str(payload.get("condition", "")), slots, slot_ids)
     except labeling.LabelingError as error:
         return jsonify({"error": str(error)}), 400
-    total = len(label_slot_ids())
+    total = len(slot_ids)
     note = "" if saved == total else f" {total - saved} slot(s) left unset; R-02 only counts frames with every slot labeled."
     return jsonify({"saved": saved, "message": f"Saved {saved} label(s) for {frame}.{note}"})
 
@@ -1308,17 +1378,33 @@ def export_history():
     return send_file(data, as_attachment=True, download_name="slotsight-occupancy-history.csv", mimetype="text/csv")
 
 
+EXCEL_MAX_ROWS = 1_048_576  # Excel's limit per sheet, header row included
+
+
 @app.get("/api/history.xlsx")
 def export_excel():
     try:
         from openpyxl import Workbook
     except ImportError:
         return jsonify({"error": "Excel export requires the optional openpyxl package. Use CSV export or install requirements.txt."}), 501
-    workbook = Workbook()
-    sheet = workbook.active
-    sheet.title = "Occupancy history"
-    for row in history_rows():
+    # Write-only mode streams rows to the file: the same workbook, without holding a
+    # cell object per value in memory (about 1 GB for a day of live readings otherwise).
+    workbook = Workbook(write_only=True)
+    rows = history_rows()
+    header = next(rows)
+    sheet, filled = None, EXCEL_MAX_ROWS
+    for row in rows:
+        if filled == EXCEL_MAX_ROWS:
+            # Excel opens at most EXCEL_MAX_ROWS rows a sheet: continue on the next one,
+            # with its own header row (decided 2026-12-18), so no reading is cut off.
+            number = len(workbook.worksheets) + 1
+            sheet = workbook.create_sheet("Occupancy history" if number == 1 else f"Occupancy history {number}")
+            sheet.append(header)
+            filled = 1
         sheet.append(row)
+        filled += 1
+    if sheet is None:  # no readings yet: the header alone
+        workbook.create_sheet("Occupancy history").append(header)
     output = io.BytesIO()
     workbook.save(output)
     output.seek(0)
@@ -1327,7 +1413,8 @@ def export_excel():
 
 if __name__ == "__main__":
     ensure_history()
-    load_slots()  # creates config/slots.json and settings.txt on first run
+    load_slots()  # create config/slots.json and settings.txt from the defaults on first run
+    load_settings()
     # SLOTSIGHT_DEBUG=1 turns on Flask's debugger and auto-reloader (off by default:
     # the debugger runs code from the browser, and the reloader restarts on every edit).
     debug = os.environ.get("SLOTSIGHT_DEBUG", "").strip().lower() in ("1", "true", "yes")

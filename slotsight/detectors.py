@@ -469,10 +469,6 @@ class ModelManager:
         with self._lock:
             return self._job.as_dict() if self._job else None
 
-    def busy(self) -> bool:
-        with self._lock:
-            return self._job is not None and self._job.state == "running"
-
     def status(self, model_id: str) -> dict[str, Any]:
         """state: ready, loading, downloading, missing, needs_package, error or unknown."""
         try:

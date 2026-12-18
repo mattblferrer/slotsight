@@ -69,6 +69,7 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(slotsight_app, "slot_classifier", SlotClassifier(tmp_path / "models"))
     monkeypatch.setattr(slotsight_app, "LABELS_PATH", tmp_path / "eval" / "labels.csv")
     monkeypatch.setattr(slotsight_app, "EVAL_FRAMES_DIR", tmp_path / "data" / "eval_frames")
+    monkeypatch.setattr(slotsight_app, "history_trends", slotsight_app.HistoryTrends())
     for name in (
         "latest_frame_snapshot",
         "latest_frame",
@@ -78,6 +79,8 @@ def app(tmp_path, monkeypatch):
         "latest_frame_processed_at",
         "latest_frame_model",
         "active_source",
+        "latest_preview",
+        "_preview_jpeg",
     ):
         monkeypatch.setattr(slotsight_app, name, None)
     yield slotsight_app

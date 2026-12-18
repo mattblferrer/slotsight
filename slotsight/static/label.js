@@ -135,14 +135,18 @@ async function show(index) {
     message("This frame has unsaved changes. Press again to leave without saving, or Save & next.");
     return;
   }
-  label.index = index;
   const frame = label.frames[index];
-  const response = await fetch(frameUrl("/api/label/frame", frame.frame), { cache: "no-store" });
-  const data = await response.json();
-  if (!response.ok) {
-    message(data.error || "Could not load the frame.");
+  let data;
+  try {
+    const response = await fetch(frameUrl("/api/label/frame", frame.frame), { cache: "no-store" });
+    data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not load the frame.");
+  } catch (error) {
+    // Stay on the frame shown, so its marks can't be saved under the one that failed.
+    message(error.message);
     return;
   }
+  label.index = index;
   label.marks = {};
   for (const slot of label.slots) label.marks[slot.id] = { status: null, occluded: false };
   for (const row of data.labels) {
