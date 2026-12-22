@@ -1,12 +1,12 @@
-# CLAUDE.md
+# AGENTS.md
 
 ## Project
 
 SlotSight is a prototype that counts parking occupancy from one fixed camera at one lot. A pretrained YOLO detector finds vehicles. Each one is matched against slot polygons defined by the user, and every slot is classified as occupied, vacant or unknown. A Flask dashboard shows the results and exports the history.
 
-- Product requirements (the source of truth): [`slotsight/docs/requirements.md`](../slotsight/docs/requirements.md), IDs R-01 to R-08
-- Working plan (requirement status, roadmap, review log, decisions): [`slotsight/docs/PLAN.md`](../slotsight/docs/PLAN.md), called `PLAN.md` below
-- Measured evidence: [`slotsight/docs/evaluation.md`](../slotsight/docs/evaluation.md)
+- Product requirements (the source of truth): [`slotsight/docs/requirements.md`](slotsight/docs/requirements.md), IDs R-01 to R-08
+- Working plan (requirement status, roadmap, review log, decisions): [`slotsight/docs/PLAN.md`](slotsight/docs/PLAN.md), called `PLAN.md` below
+- Measured evidence: [`slotsight/docs/evaluation.md`](slotsight/docs/evaluation.md)
 
 ## Current goal and priorities
 
@@ -20,12 +20,12 @@ SlotSight is a prototype that counts parking occupancy from one fixed camera at 
 
 - **Research before designing.** Before building a significant piece (detection and matching logic, video/stream handling, evaluation, the dashboard map, smoothing over time), look at how comparable computer-vision parking-occupancy projects do it. Examples: open-source YOLO and OpenCV parking-spot detectors, PKLot/CNRPark-EXT papers and baselines, and Ultralytics' parking-management solution. Summarise what you took from them, and link the sources in the relevant `PLAN.md` decision entry. Don't copy code whose licence is incompatible.
 - **Ask the user about important decisions. Don't decide silently.** This covers architecture (threading, storage, new modules or services), features (adding, removing or changing user-visible behaviour), requirement interpretations (what an acceptance criterion means in practice, defaults that affect R-01 to R-08), and anything hard to reverse (data formats, history schema, deleting data, repository layout). Give a recommended option and the trade-offs.
-- **Log every answer in the `PLAN.md` decisions log** with the date, the decision, the reason, and who decided ("User", "User (Claude's recommendation)", or "Claude" for small reversible choices). Update the roadmap items it affects.
+- **Log every answer in the `PLAN.md` decisions log** with the date, the decision, the reason, and who decided ("User", "User (<agent>'s recommendation)", or the agent's name for small reversible choices, e.g. "Claude" or "Codex"). Update the roadmap items it affects.
 - Small, easily reversible implementation details don't need a question. Mention them in the summary instead.
 
 ## Repository layout
 
-Only `README.md`, `LICENSE` (AGPL-3.0-or-later; GitHub detects it only at the root), `.gitignore`, this `.claude/` folder and `.github/` (the CI workflow, which GitHub requires at the root) sit at the top level. Everything else lives in `slotsight/`. The `.venv` virtual environment also stays at the top level (gitignored; venvs break if moved).
+Only `README.md`, `LICENSE` (AGPL-3.0-or-later; GitHub detects it only at the root), `.gitignore`, the agent instructions (`AGENTS.md`, and `CLAUDE.md`, which imports it; coding agents look for them at the root), `.claude/` (local settings) and `.github/` (the CI workflow, which GitHub requires at the root) sit at the top level. Everything else lives in `slotsight/`. The `.venv` virtual environment also stays at the top level (gitignored; venvs break if moved).
 
 - `slotsight/app.py`: the backend (Flask routes, settings and slot persistence, classification, annotation, history and export). `BASE_DIR` is `slotsight/`. `CONFIG_DIR`, `DATA_DIR` and `MODELS_DIR` are its `config/`, `data/` and `models/` subfolders. `models` is the `ModelManager`; `detect_vehicles` loads the configured model through it.
 - `slotsight/detectors.py`: the model registry (`MODELS`, ids like `ultralytics/yolo11s`, `huggingface/rtdetr-v2-r18`, `rfdetr/nano`, `opencv/yolox-s`, plus `ultralytics/file:<name>.pt`), hash-checked downloads, one adapter per provider (each returns vehicle boxes only, by COCO class name), and `ModelManager` (one loaded model, background install/load jobs, non-blocking `status()`). Provider packages are imported lazily.
@@ -86,7 +86,7 @@ The local `.venv` already has Flask, OpenCV, numpy, openpyxl, ultralytics, trans
 
 ## Rules and pitfalls
 
-- The repo lives in OneDrive and is open in VS Code. Files have been deleted or recreated outside Claude's commands after moves: an archive was sent to the Recycle Bin, and a stray `settings.txt` reappeared. After moving or deleting files, re-check with `git status` and `ls`, and never assume an untracked file is still where it was.
+- The repo lives in OneDrive and is open in VS Code. Files have been deleted or recreated outside the agent's commands after moves: an archive was sent to the Recycle Bin, and a stray `settings.txt` reappeared. After moving or deleting files, re-check with `git status` and `ls`, and never assume an untracked file is still where it was.
 - **Never let demo data mix with real inference.** Demo output is only for when no frame exists and no model is installed (model state `missing`). While a model downloads or loads, slots are "unknown". When an installed model is broken (`error`, `needs_package`, `unknown`), slots are "unknown", `source` is `"model error"` and the dashboard shows the error, never demo data. An empty detection list on a real frame means every slot is vacant. A detector error must show up as an error, never as demo data.
 - **GET endpoints must not write history.** Only processing a frame appends rows.
 - "Unknown" must protect against false "free" readings (R-07). Don't hard-code confidence values for vacant slots.

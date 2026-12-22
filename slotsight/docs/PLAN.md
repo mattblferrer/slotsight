@@ -4,9 +4,9 @@ The working plan for SlotSight: where the project stands against its requirement
 
 - Requirements (source of truth): [`requirements.md`](requirements.md), IDs R-01 to R-08
 - Measured evidence: [`evaluation.md`](evaluation.md)
-- Agent and project instructions: [`.claude/CLAUDE.md`](../../.claude/CLAUDE.md)
+- Agent and project instructions: [`AGENTS.md`](../../AGENTS.md)
 
-Paths in this document are relative to the `slotsight/` folder unless they start with `slotsight/` or `.claude/`.
+Paths in this document are relative to the `slotsight/` folder unless they start with `slotsight/` or `.claude/`, or name `AGENTS.md` or `CLAUDE.md`.
 
 ## How to use this document
 
@@ -341,3 +341,4 @@ These were reproduced with the Flask test client, using YOLO `yolo11s.pt` with c
 | 2026-12-18 | The Excel export continues on new sheets ("Occupancy history 2", and so on), each with the header row, past Excel's 1,048,576 rows a sheet. Refusing with a pointer to the CSV, or a date-range export, were the alternatives. | A live camera at 12 bays passes the limit in about two days, and Excel then drops rows on opening the file. Every reading stays in the export (R-08). | User (Claude's recommendation) |
 | 2026-12-18 | The annotated frame is served by `GET /api/frame.jpg`; the status carries `preview_url` (a link that changes with each reading) in place of the base64 `preview_image`. Drawn outside `state_lock` on the first request for a reading and kept until the next. | The image made every 2 s poll about 670 KB at 1080p (about 1.2 GB an hour per open dashboard) and was encoded under `state_lock` for every frame. API change. | User (Claude's recommendation) |
 | 2026-12-18 | `POST /api/review-threshold` removed; `POST /api/settings` saves the threshold. Keeping it as an alias was the alternative. | The dashboard no longer used it, and it repeated the settings validation. | User (Claude's recommendation) |
+| 2026-12-22 | The agent instructions moved from `.claude/CLAUDE.md` to `AGENTS.md` at the repository root. `CLAUDE.md` there imports it. | Collaborators may use other coding agents, and most of them read `AGENTS.md` at the root. One shared file keeps the instructions from drifting apart. | User (Claude's recommendation) |

@@ -37,7 +37,8 @@ Only when no model is installed does the dashboard show demo data, and it is lab
 
 ```text
 README.md, LICENSE, .gitignore
-.claude/CLAUDE.md          instructions for Claude Code
+AGENTS.md                  instructions for coding agents
+CLAUDE.md                  points Claude Code at AGENTS.md
 slotsight/
   app.py                   Flask backend: classification, history, API
   detectors.py             detection models from several providers: registry, install, load
