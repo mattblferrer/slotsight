@@ -2,11 +2,35 @@
 
 [![Tests](https://github.com/mattblferrer/slotsight/actions/workflows/tests.yml/badge.svg)](https://github.com/mattblferrer/slotsight/actions/workflows/tests.yml)
 
+SlotSight shows which parking slots are free, using one fixed camera. It reads images, recorded video or a live camera, marks each slot as free, taken or not sure on a live map, and exports the history as CSV or Excel.
+
+There is no hosted demo, but it [runs on your own computer](#run-locally).
+
 ![SlotSight dashboard with the number of free spaces, a map of 12 parking bays marked free or taken, and a list of recent changes](.github/images/dashboard.png)
 
 *The dashboard with its built-in demo data.*
 
-A lightweight parking occupancy dashboard for one fixed camera and one lot. It classifies each user-defined slot as occupied, vacant or unknown from images, recorded video or a live camera, shows the result on a live map, and exports the history as CSV or Excel.
+## How it works
+
+1. You draw the parking slots once on a camera frame.
+2. A small neural network (about 61,000 parameters) checks each slot.
+3. A vehicle detector, YOLO11 by default, checks the same frame.
+4. A slot shows as free only if the two agree. If they disagree, it shows as "not sure".
+
+## Results
+
+Accuracy per slot on public datasets, from camera views the classifier wasn't trained on. "Not sure" counts as wrong.
+
+| Dataset | SlotSight | Detector alone |
+|---|---|---|
+| PKLot, each camera view held out in turn | 97.8% | 52.7% |
+| ACPDS, 1,490 tightly packed slots | 79.3% | 60.9% |
+
+Accuracy depends heavily on the camera angle and how tightly the slots are packed, and it hasn't been measured on the lot SlotSight is meant for. The [evaluation notes](slotsight/docs/evaluation.md) cover the method, night footage and experiments that failed.
+
+## How I built this
+
+I set the requirements and made or approved the main design decisions, which are recorded with their reasons in the [project plan](slotsight/docs/PLAN.md). I built the first basic features with GPT 6 Luna in Codex, then switched to Claude Code for review, model training and polish.
 
 ## Run locally
 
