@@ -2,6 +2,10 @@
 
 [![Tests](https://github.com/mattblferrer/slotsight/actions/workflows/tests.yml/badge.svg)](https://github.com/mattblferrer/slotsight/actions/workflows/tests.yml)
 
+![SlotSight dashboard with the number of free spaces, a map of 12 parking bays marked free or taken, and a list of recent changes](.github/images/dashboard.png)
+
+*The dashboard with its built-in demo data.*
+
 A lightweight parking occupancy dashboard for one fixed camera and one lot. It classifies each user-defined slot as occupied, vacant or unknown from images, recorded video or a live camera, shows the result on a live map, and exports the history as CSV or Excel.
 
 ## Run locally
