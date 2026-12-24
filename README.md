@@ -193,7 +193,7 @@ python slotsight/eval/evaluate.py --dataset D:\ndispark\reference\camera-60 --da
 
 The condition comes from each image's capture time (NDISPark's split names don't follow the light), and sessions with night images are never used for tuning.
 
-The evaluation scores the classifier against hand-labeled frames for R-01 (per-slot accuracy), R-02 (free-count match), R-05 (evening and rain against daytime) and R-07 (occluded slots must be correct or unknown, never a wrong reading). Frames go in `slotsight/data/eval_frames/<set>/<session>/` (not tracked). The **Label frames** page (`/label`, linked under History) shows each frame with the slot layout: click a slot to set it occupied or vacant, shift-click to mark it partly hidden, and press Enter to save and move on. Labels are saved to `slotsight/eval/labels.csv`, one row per slot per frame:
+The evaluation scores the classifier against hand-labeled frames for R-01 (per-slot accuracy), R-02 (free-count match), R-05 (evening and rain against daytime) and R-07 (no occluded slot shown free while it is taken, and at most 5 % of occluded readings shown taken while free). Frames go in `slotsight/data/eval_frames/<set>/<session>/` (not tracked). The **Label frames** page (`/label`, linked under History) shows each frame with the slot layout: click a slot to set it occupied or vacant, shift-click to mark it partly hidden, and press Enter to save and move on. Labels are saved to `slotsight/eval/labels.csv`, one row per slot per frame:
 
 ```text
 frame,slot_id,true_status,condition,occluded

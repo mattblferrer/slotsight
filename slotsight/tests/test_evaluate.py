@@ -115,11 +115,36 @@ def test_condition_ratios_and_r05_verdicts():
     assert evaluate.score(day_and_evening, ["L", "R"])["r05"] == "INCOMPLETE"
 
 
-def test_r07_fails_only_on_wrong_confident_occluded_readings():
+def occluded_rows(correct, false_free=0, wrong_taken=0, slot_id="L"):
+    kinds = [("occupied", "occupied")] * correct + [("occupied", "vacant")] * false_free + [("vacant", "occupied")] * wrong_taken
+    return [O(L(f"o{i}", slot_id, true, "daytime", True), shown, shown, 0.9) for i, (true, shown) in enumerate(kinds)]
+
+
+def test_r07_fails_on_any_occluded_slot_shown_free_while_occupied():
     results = evaluate.score(OUTCOMES, ["L", "R"])
-    assert results["occluded"] == {"n": 3, "correct": 1, "unknown": 1, "wrong": 1, "false_free": 1, "wrong_taken": 0, "verdict": "FAIL"}
+    counts = {"n": 3, "false_free": 1, "wrong_taken": 0}
+    assert results["occluded"] == {**counts, "correct": 1, "unknown": 1, "unmarked": counts, "verdict": "FAIL"}
     safe = [o for o in OUTCOMES if o.label.frame != "f3"]
     assert evaluate.score(safe, ["L", "R"])["r07"] == "PASS"
+    assert evaluate.score(occluded_rows(999, false_free=1), ["L"])["r07"] == "FAIL"
+    assert evaluate.score(OUTCOMES[:2], ["L", "R"])["r07"] == "NO DATA"
+
+
+def test_r07_allows_five_percent_of_occluded_readings_shown_taken_while_free():
+    assert evaluate.score(occluded_rows(95, wrong_taken=5), ["L"])["r07"] == "PASS"
+    assert evaluate.score(occluded_rows(94, wrong_taken=6), ["L"])["r07"] == "FAIL"
+    assert evaluate.score(occluded_rows(18, wrong_taken=1), ["L"])["r07"] == "FAIL"  # 1 of 19 is over 5 %
+
+
+def test_r07_counts_occluded_readings_on_unmarked_slots_separately():
+    rows = occluded_rows(3, wrong_taken=1) + occluded_rows(2, slot_id="R")
+    results = evaluate.score(rows, ["L", "R"], partly_hidden={"L"})
+    assert results["occluded"]["n"] == 6
+    assert results["occluded"]["unmarked"] == {"n": 2, "false_free": 0, "wrong_taken": 0}
+    report = evaluate.render_report(results, {"labels": "labels.csv", "note": "", "slot_ids": ["L", "R"], "model": "m", "overlap": 0.4, "review": 0.6})
+    assert "| R-07 | Occluded, shown taken while free | 1 of 6 (16.7%) | <= 5% | |" in report
+    assert "| R-07 | Overall | | | **FAIL** (small sample: 6 rows) |" in report
+    assert "(marked ones are never shown free): 2 readings, 0 shown free while occupied" in report
 
 
 def test_review_threshold_effect_is_reported():

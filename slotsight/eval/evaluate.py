@@ -26,8 +26,11 @@ How results are scored (decided 2026-11-17, see docs/PLAN.md):
   Slots marked partly hidden are left out of both counts: they are never shown
   free, by the operator's choice. The exact-match rate is reported next to it.
 - R-05: R-01 accuracy per condition; evening and rain must each reach 90% of daytime.
-- R-07: no occluded case may be shown as a wrong confident status. Each must be
-  correct or "unknown". Wrong "vacant" readings are reported separately.
+- R-07: no occluded slot may be shown free while occupied, and at most 5% of the
+  occluded readings may be shown taken while free (decided 2026-12-25; until then
+  any wrong confident reading failed). Slots marked partly hidden in the layout are
+  never shown free, so the first half is only tested by occluded readings on other
+  slots; the report counts those separately.
 
 Usage (from the repository root):
     python slotsight/eval/evaluate.py
@@ -81,6 +84,7 @@ COMPARED_CONDITIONS = ("evening", "rain")
 ACCURACY_TARGET = 0.90  # R-01, R-02
 COUNT_TOLERANCE_PERCENT = 5  # R-02: of the counted slots, rounded up
 CONDITION_RATIO_TARGET = 0.90  # R-05
+OCCLUDED_TAKEN_LIMIT_PERCENT = 5  # R-07: occluded readings shown taken while free
 SMALL_SAMPLE = 30  # below this many rows, flag the result as a small sample
 
 DEFAULT_LABELS = ROOT / "eval" / "labels.csv"
@@ -338,6 +342,16 @@ def count_tolerance(counted_slots: int) -> int:
     return -(-counted_slots * COUNT_TOLERANCE_PERCENT // 100)
 
 
+def occluded_counts(rows: list[Outcome]) -> dict[str, int]:
+    """R-07's two errors among occluded readings: the costly one (shown free while
+    occupied) and the safe-side one (shown taken while free)."""
+    return {
+        "n": len(rows),
+        "false_free": sum(outcome.false_free for outcome in rows),
+        "wrong_taken": sum(outcome.label.true_status == "vacant" and outcome.shown == "occupied" for outcome in rows),
+    }
+
+
 def score(
     outcomes: list[Outcome],
     slot_ids: list[str],
@@ -348,7 +362,8 @@ def score(
 
     `layouts` (several --dataset folders): each folder name's own slot ids, so a frame
     counts as fully labeled when every slot of its own layout is labeled.
-    `partly_hidden`: slot ids marked partly hidden, left out of the R-02 counts."""
+    `partly_hidden`: slot ids marked partly hidden, left out of the R-02 counts and
+    split from the other occluded readings in R-07."""
     overall = accuracy_block(outcomes)
     confusion = Counter((outcome.label.true_status, outcome.shown) for outcome in outcomes)
 
@@ -410,18 +425,18 @@ def score(
     else:
         r05 = "PASS"
 
-    # R-07: occluded cases must be correct or unknown, never a wrong confident answer.
+    # R-07 (decided 2026-12-25): no occluded slot shown free while occupied, and at most
+    # OCCLUDED_TAKEN_LIMIT_PERCENT of the occluded readings shown taken while free.
     occluded = [outcome for outcome in outcomes if outcome.label.occluded]
-    wrong = [outcome for outcome in occluded if not outcome.correct and outcome.shown != "unknown"]
+    counts = occluded_counts(occluded)
+    taken_ok = counts["wrong_taken"] * 100 <= OCCLUDED_TAKEN_LIMIT_PERCENT * len(occluded)
     occluded_block = {
-        "n": len(occluded),
+        **counts,
         "correct": sum(outcome.correct for outcome in occluded),
         "unknown": sum(outcome.shown == "unknown" for outcome in occluded),
-        "wrong": len(wrong),
-        "false_free": sum(outcome.false_free for outcome in occluded),
-        # Strict scoring (decided 2026-12-08): both directions count as wrong; reported split.
-        "wrong_taken": sum(outcome.label.true_status == "vacant" and outcome.shown == "occupied" for outcome in occluded),
-        "verdict": verdict(None if not occluded else not wrong),
+        # Marked slots are never shown free, so only the unmarked ones test the first half.
+        "unmarked": occluded_counts([outcome for outcome in occluded if outcome.label.slot_id not in partly_hidden]),
+        "verdict": verdict(None if not occluded else counts["false_free"] == 0 and taken_ok),
     }
     # What the review threshold did: rows it turned into "unknown", and how many of
     # those raw guesses would have been wrong (errors it prevented).
@@ -485,6 +500,7 @@ def sample_note(n: int) -> str:
 
 def render_report(results: dict[str, Any], context: dict[str, Any]) -> str:
     overall, free, occluded, held = results["overall"], results["free_count"], results["occluded"], results["low_confidence"]
+    unmarked = occluded["unmarked"]
     # Built outside the f-strings below: reusing a quote inside an f-string needs Python 3.12+.
     note = f" - {context['note']}" if context["note"] else ""
     mean_error = "--" if free["mean_abs_error"] is None else f"{free['mean_abs_error']:.2f}"
@@ -496,7 +512,8 @@ def render_report(results: dict[str, Any], context: dict[str, Any]) -> str:
         f"- Labels: {context['labels']}{note}",
         f"- {results['frames']} frames, {overall['n']} labeled slot readings, {len(context['slot_ids'])} configured slots",
         f"- Model: {context['model']}; inference size {context.get('size', '--')}; overlap threshold {context['overlap']:g}; review threshold {context['review']:g}",
-        "- Scoring: unknown counts as wrong for R-01, R-02 and R-05; R-07 allows correct or unknown on occluded slots",
+        "- Scoring: unknown counts as wrong for R-01, R-02 and R-05; R-07 allows no occluded slot shown free while occupied, and "
+        f"at most {OCCLUDED_TAKEN_LIMIT_PERCENT}% of occluded readings shown taken while free",
         "",
         "| Requirement | Measure | Result | Target | Verdict |",
         "| --- | --- | --- | --- | --- |",
@@ -507,7 +524,9 @@ def render_report(results: dict[str, Any], context: dict[str, Any]) -> str:
         lines.append(f"| R-05 | {condition.capitalize()} / {BASELINE_CONDITION} accuracy | {pct(result['ratio'])} | >= 90% | {result['verdict']} |")
     lines += [
         f"| R-05 | Overall | | | **{results['r05']}** |",
-        f"| R-07 | Occluded slots shown wrong (not unknown) | {occluded['wrong']} of {occluded['n']} | 0 | **{results['r07']}**{sample_note(occluded['n'])} |",
+        f"| R-07 | Occluded, shown free while occupied | {occluded['false_free']} of {occluded['n']} | 0 | |",
+        f"| R-07 | Occluded, shown taken while free | {occluded['wrong_taken']} of {occluded['n']} ({pct(ratio(occluded['wrong_taken'], occluded['n']))}) | <= {OCCLUDED_TAKEN_LIMIT_PERCENT}% | |",
+        f"| R-07 | Overall | | | **{results['r07']}**{sample_note(occluded['n'])} |",
         "",
         f"- Coverage (slots not shown as unknown): {pct(overall['coverage'])}; accuracy on those: {pct(overall['committed_accuracy'])}",
         f"- Occupied slots shown as free (the costly error): {overall['false_free']}",
@@ -515,8 +534,9 @@ def render_report(results: dict[str, Any], context: dict[str, Any]) -> str:
         f"tolerance {COUNT_TOLERANCE_PERCENT}% of the counted slots, rounded up; partly hidden slots not counted; "
         f"mean absolute error {mean_error} slots; "
         f"over-reported in {free['over_reported']} frames; {free['skipped_frames']} frames skipped (not every counted slot labeled)",
-        f"- Occluded slots: {occluded['correct']} correct, {occluded['unknown']} unknown, {occluded['wrong']} wrong "
-        f"({occluded['false_free']} shown free while occupied, {occluded['wrong_taken']} shown taken while free)",
+        f"- Occluded slots: {occluded['correct']} correct, {occluded['unknown']} unknown, {occluded['false_free']} shown free while occupied, "
+        f"{occluded['wrong_taken']} shown taken while free. On slots not marked partly hidden in the layout (marked ones are never shown free): "
+        f"{unmarked['n']} readings, {unmarked['false_free']} shown free while occupied, {unmarked['wrong_taken']} shown taken while free",
         f"- \"Doesn't look empty\" check (threshold {context.get('empty_check', 0):g}): changed {results['empty_check']['flagged']} vacant readings to unknown, "
         f"{results['empty_check']['caught']} of them occupied (missed cars caught) and {results['empty_check']['cost']} truly vacant. "
         f"Without it: accuracy {pct(results['empty_check']['accuracy_without'])}, occupied shown as free {results['empty_check']['false_free_without']}",

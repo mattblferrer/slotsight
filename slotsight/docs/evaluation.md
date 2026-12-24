@@ -1968,6 +1968,17 @@ Reported only (test days, three runs): CNR-EXT R-01 91.2 â†’ 91.7 %, R-02 95.1 â
 
 No check moves beyond the run-to-run noise, the tune days show no gain, and NDISPark's R-02, the reason for trying it, is slightly lower on average, so the verdict weights stay. The cross-validation also gives no reason to move the partly hidden bar (0.90). NDISPark's R-02 gap sits on one camera with a single tune frame; more labeled tune frames from that camera, not a general training change, is what would test a fix.
 
+#### The 2026-12-18 readings under the new R-07 rule (2026-12-25)
+
+R-07 now passes when no occluded slot is shown free while occupied and at most 5 % of the occluded readings are shown taken while free (decision 2026-12-25). The rule was loosened after these results were known; the runs above keep the verdicts of the strict rule they were scored with. The readings themselves are unchanged (NDISPark was re-run and gave the same numbers; CNR-EXT's are taken from its 2026-12-18 run):
+
+| | Occluded readings | Shown free while occupied | Shown taken while free | New rule |
+| --- | --- | --- | --- | --- |
+| CNR-EXT camera 3 | 1,008 | 0 | 3 (0.3 %) | pass |
+| NDISPark | 26 | 0 | 1 (3.8 %) | pass (small sample) |
+
+This doesn't make R-07 met. All of these readings are on slots marked partly hidden in the layout, which are never shown free, so they can't fail the first half. That needs partly hidden readings on unmarked slots, which the unused NDISPark night frames are being labeled for.
+
 ## R-04: Update interval
 
 ### R-04 timing run: 2026-11-17 04:03
