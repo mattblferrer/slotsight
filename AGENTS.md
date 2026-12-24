@@ -86,7 +86,7 @@ The local `.venv` already has Flask, OpenCV, numpy, openpyxl, ultralytics, trans
 
 ## Rules and pitfalls
 
-- The repo lives in OneDrive and is open in VS Code. Files have been deleted or recreated outside the agent's commands after moves: an archive was sent to the Recycle Bin, and a stray `settings.txt` reappeared. After moving or deleting files, re-check with `git status` and `ls`, and never assume an untracked file is still where it was.
+- The repo is open in VS Code and no longer lives in OneDrive (moved out in December 2026). While it did, files were deleted or recreated outside the agent's commands after moves: an archive was sent to the Recycle Bin, and a stray `settings.txt` reappeared. After moving or deleting files, re-check with `git status` and `ls`, and never assume an untracked file is still where it was.
 - **Never let demo data mix with real inference.** Demo output is only for when no frame exists and no model is installed (model state `missing`). While a model downloads or loads, slots are "unknown". When an installed model is broken (`error`, `needs_package`, `unknown`), slots are "unknown", `source` is `"model error"` and the dashboard shows the error, never demo data. An empty detection list on a real frame means every slot is vacant. A detector error must show up as an error, never as demo data.
 - **GET endpoints must not write history.** Only processing a frame appends rows.
 - "Unknown" must protect against false "free" readings (R-07). Don't hard-code confidence values for vacant slots.
